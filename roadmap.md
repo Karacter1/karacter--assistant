@@ -2,4 +2,5 @@
 
 - [x] Build the original command console at `/`, with opt-in suggestions and an honest unconnected-services state.
 - [x] Add live voice, the British English voice choice, and a text fallback without external action tools.
-- [ ] Verify the main screen on desktop and mobile, exercise the voice/text flows, run focused tests, and resolve any preview errors.
+- [x] Verify desktop/mobile layout, the real text reply, the service dialog, opt-in suggestions, and focused voice-choice tests; latest build is clean.
+- [ ] Confirm audible live voice in the user's browser; the sandbox timed out during ICE gathering before a voice session was created.

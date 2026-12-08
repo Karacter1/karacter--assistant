@@ -6,7 +6,6 @@ import {
   type LiveEvent,
   type LiveModel,
   type ResponsesInputItem,
-  type ResponsesRequest,
   type ResponsesResponse,
 } from "@lovable.dev/ai-gateway";
 
@@ -14,7 +13,7 @@ import { DEFAULT_LIVE_VOICE, isLiveVoiceId, type LiveVoiceId } from "./live-voic
 
 export type LiveConfig = {
   liveModel: LiveModel;
-  backendModel: ResponsesRequest["model"];
+  backendModel: "openai/gpt-6-astra";
   openingInstructions?: string;
 };
 
@@ -361,7 +360,6 @@ export function bindLiveConnection(
         controller.signal,
         () => {
           const updates = transcripts.slice(transcriptCursor);
-          if (updates.some(({ role, listeningSound }) => role === "user" && !listeningSound)) delete pending.plan;
           backendMessages.push(...updates.map(({ role, text }) => ({ role, content: text })));
           transcriptCursor = transcripts.length;
           taskRevision = revision;
@@ -369,7 +367,7 @@ export function bindLiveConnection(
       );
       if (closing || controller.signal.aborted) return;
       if (taskRevision !== revision) return;
-      deliverResult(id, answer.trim(), pending.plan);
+      deliverResult(id, answer.trim());
     } catch (error) {
       if (closing || controller.signal.aborted) return;
       logGatewayFailure(error, {

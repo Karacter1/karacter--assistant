@@ -74,7 +74,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  const askKaracter = useServerFn(askKaracter);
+  const askKaracterFn = useServerFn(askKaracter);
   const [selectedVoice, setSelectedVoice] = useState<LiveVoiceId>(DEFAULT_LIVE_VOICE);
   const [timeline, setTimeline] = useState<DialogueLine[]>([]);
   const [textHistory, setTextHistory] = useState<TextMessage[]>([]);
@@ -179,17 +179,19 @@ function Index() {
     const content = draft.trim();
     if (!content || thinking) return;
 
-    const submittedMessages: TextMessage[] = [...textHistory, { role: "user", content }].slice(-12);
+    const userMessage: TextMessage = { role: "user", content };
+    const submittedMessages: TextMessage[] = [...textHistory, userMessage].slice(-12);
     setThinking(true);
     setTextError(null);
     try {
-      const result = await askKaracter({ data: { messages: submittedMessages } });
+      const result = await askKaracterFn({ data: { messages: submittedMessages } });
       if (result.error) {
         setTextError(result.error);
         return;
       }
 
-      setTextHistory([...submittedMessages, { role: "assistant", content: result.answer }].slice(-12));
+      const assistantMessage: TextMessage = { role: "assistant", content: result.answer };
+      setTextHistory([...submittedMessages, assistantMessage].slice(-12));
       textSequence.current += 1;
       const sequence = textSequence.current;
       setTimeline((current) => [
@@ -354,7 +356,6 @@ function Index() {
               {thinking && <div className="voice-notice" role="status">KARACTER is considering your question…</div>}
             </div>
 
-            {call.error && <p className="voice-alert" role="alert">{call.error}</p>}
             {textError && <p className="text-alert" role="alert">{textError}</p>}
 
             <div className="composer-block">
