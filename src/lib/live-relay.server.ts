@@ -370,9 +370,9 @@ export function bindLiveConnection(
       if (closing || controller.signal.aborted) return;
       if (taskRevision !== revision) return;
       deliverResult(id, answer.trim(), pending.plan);
-    } catch {
+    } catch (error) {
       if (closing || controller.signal.aborted) return;
-      logGatewayFailure(new Error("Delegated answer failed"), {
+      logGatewayFailure(error, {
         runID,
         sessionID,
         delegationID: id,
@@ -515,11 +515,18 @@ export function bindLiveConnection(
   browser.onMessage((data) => {
     try {
       if (typeof data !== "string" || data.length > 64 * 1024) throw new Error("Invalid client message");
-      const event = JSON.parse(data);
-      if (event.type === "session.close") return stop();
+      const parsed: unknown = JSON.parse(data);
+      if (!isRecord(parsed)) throw new Error("Invalid client message");
+      const event = parsed;
+      if (event["type"] === "session.close") return stop();
       if (closing) return;
       if (!gateway) {
-        if (starting || event.type !== "app.start" || typeof event.sdp !== "string" || !event.sdp.trim()) {
+        if (
+          starting ||
+          event["type"] !== "app.start" ||
+          typeof event["sdp"] !== "string" ||
+          !event["sdp"].trim()
+        ) {
           throw new Error("Voice startup message required");
         }
         starting = true;
@@ -539,12 +546,12 @@ export function bindLiveConnection(
         );
         return;
       }
-      if (event.type === "app.ready") {
+      if (event["type"] === "app.ready") {
         browserReady = true;
         requestGreeting();
         return;
       }
-      if (event.type !== "gateway.heartbeat") {
+      if (event["type"] !== "gateway.heartbeat") {
         throw new Error("Unsupported client event");
       }
       sendGateway({ type: "gateway.heartbeat" });

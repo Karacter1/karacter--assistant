@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Architecture
+
+- Live voice uses one persistent app-to-Gateway relay and a Vite-only WebSocket adapter, with all Gateway calls server-side; this keeps preview and hosted calls aligned without exposing credentials.
