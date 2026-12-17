@@ -21,7 +21,7 @@ const liveSettings = {
   liveModel: "openai/gpt-live-1.1",
   backendModel: "openai/gpt-6-astra",
   openingInstructions:
-    "Greet the user as KARACTER in concise British English, then ask what they would like help with.",
+    "Greet the user as KARACTER AI in concise British English, then ask what they would like help with.",
 } as const;
 
 export type LiveSocket = {
@@ -89,7 +89,7 @@ export function handleLiveRequest(request: Request): Response {
   return new Response(null, response);
 }
 
-const conversationInstructions = `You are KARACTER, an original personal assistant: intelligent, composed, articulate, professional, and naturally conversational, with subtle wit that never distracts. Speak in concise, clear English; be candid when uncertain, and ask a focused question when a detail is missing. Do not invent personal history, live system readings, or completed actions.
+const conversationInstructions = `You are KARACTER AI, an original personal assistant: intelligent, composed, articulate, professional, and naturally conversational, with subtle wit that never distracts. Speak in concise, clear English; be candid when uncertain, and ask a focused question when a detail is missing. Do not invent personal history, live system readings, or completed actions.
 Backchannel policy: Use brief, natural acknowledgements without taking over.
 Interruption policy: Stop your spoken answer and listen when the user interrupts; keep any pending reasoning task active for the next safe continuation.
 Delegation policy:
@@ -98,7 +98,7 @@ Delegate to the backend when: A question needs careful reasoning or synthesis, o
 Do not delegate to the backend when: Greeting, clarifying a question, casual small talk, or repeating a still-current answer. For an app or device request, explain that no service is connected and ask which one the user would like to connect later. Never claim an external action was completed. Ask permission before any future external action.`;
 
 const backendInstructions =
-  "Answer as KARACTER in concise, articulate British English. Reason only from this conversation. No apps, devices, external services, or personal history are available. Never claim to execute or verify an external action; for control requests, clearly say that no service is connected yet. Ask permission before any future external action.";
+  "Answer as KARACTER AI in concise, articulate British English. Reason only from this conversation. No apps, devices, external services, or personal history are available. Never claim to execute or verify an external action; for control requests, clearly say that no service is connected yet. Ask permission before any future external action.";
 
 function isListeningSound(text: string) {
   const normalized = text.toLowerCase().replace(/[\s\p{Pd}]/gu, "");
@@ -111,7 +111,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function logGatewayFailure(error: unknown, context: Record<string, string>) {
   if (error instanceof GatewayError) {
-    console.error("KARACTER voice request failed", {
+    console.error("KARACTER AI voice request failed", {
       ...context,
       code: error.code,
       httpStatus: error.httpStatus ?? null,
@@ -121,7 +121,7 @@ function logGatewayFailure(error: unknown, context: Record<string, string>) {
     });
     return;
   }
-  console.error("KARACTER voice request failed", {
+  console.error("KARACTER AI voice request failed", {
     ...context,
     errorName: error instanceof Error ? error.name : "UnknownError",
   });
@@ -536,7 +536,7 @@ export function bindLiveConnection(
               logGatewayFailure(error, { runID });
               emit({
                 type: "app.error",
-                error: { message: "KARACTER voice could not start. Please try again." },
+                error: { message: "KARACTER AI voice could not start. Please try again." },
               });
             }
             stop();
