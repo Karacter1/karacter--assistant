@@ -1,8 +1,8 @@
 # KARACTER database and authentication specification
 
-> **Current decision supersedes the owner-only design below:** KARACTER now allows multiple users to register/sign in by email magic link, and does not store profile preferences. Do not apply the one-owner role/bootstrap SQL in this document as-is. Authentication can use the built-in Auth user records without an application `profiles` table. Any future user-owned application rows must reference the authenticated user's ID and be isolated with row-level policies. Until persistence is separately implemented, conversations, captions, and preferences remain temporary browser state.
+> **Current decision supersedes the owner-only design below:** KARACTER allows multiple users to register/sign in by email magic link and does not store profile preferences. Do not apply the one-owner role/bootstrap SQL in this document as-is. Authentication uses the built-in Auth user records and needs no application `profiles` table or custom schema migration. Any future user-owned application rows must reference the authenticated user's ID and be isolated with row-level policies. Until persistence is separately implemented, conversations and captions remain temporary browser state.
 
-**Status:** Lovable Cloud is connected. This document is a reviewed implementation specification; its SQL has **not** been applied to the live database, and KARACTER does not yet persist data or require sign-in in the app.
+**Status:** Lovable Cloud is connected. The original owner-only schema proposal below is historical reference only and has **not** been applied. The app now uses Auth-only accounts; no custom database schema is needed for sign-in, and user content is not persisted.
 
 **Target:** one owner account, passwordless email magic-link sign-in, and owner data that remains available across authenticated sessions. SQL targets PostgreSQL 15+ as used by the managed database.
 
