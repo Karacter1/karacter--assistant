@@ -2,9 +2,9 @@
 
 > **Current decision supersedes the owner-only design below:** KARACTER allows multiple users to register/sign in by email magic link and does not store profile preferences. Do not apply the one-owner role/bootstrap SQL in this document as-is. Authentication uses the built-in Auth user records and needs no application `profiles` table or custom schema migration. Any future user-owned application rows must reference the authenticated user's ID and be isolated with row-level policies. Until persistence is separately implemented, conversations and captions remain temporary browser state.
 
-**Status:** Lovable Cloud is connected. The original owner-only schema proposal below is historical reference only and has **not** been applied. The app now uses Auth-only accounts; no custom database schema is needed for sign-in, and user content is not persisted.
+**Status:** The app uses a user-managed Supabase project configured through environment variables. Email magic-link signup/sign-in and server-side session verification are implemented. The original owner-only schema proposal below is historical reference only and has **not** been applied. The app uses Auth-only accounts; no custom database schema is needed for sign-in, and user content is not persisted.
 
-**Target:** one owner account, passwordless email magic-link sign-in, and owner data that remains available across authenticated sessions. SQL targets PostgreSQL 15+ as used by the managed database.
+**Current target:** multiple user accounts, passwordless email magic-link signup/sign-in, and no application data persistence. The historical schema below targets PostgreSQL 15+.
 
 ## 1. Product and runtime audit
 
@@ -19,17 +19,16 @@ The current console is a working voice/text interface, but its user data is temp
 | Voice usage | Usage and the 15-second minimum display are local session state. | Store verified gateway-reported usage, not a client-calculated charge. No billing ledger is implied. |
 | Connected apps/devices | The screen truthfully reports zero connections; no provider is implemented. | Keep an empty metadata table ready for a future, explicitly selected integration. Never store provider secrets there. |
 | Action transparency | No external action is currently executed or audited. | Reserve a server-written, append-only audit table for future verified proposals and actions. Do not create fake rows. |
-| Access control | The home page, text-reply server function, and live relay do not yet enforce a single-owner session. | Add an owner-only app gate and authenticate every server operation before it can consume gateway usage or read/write owner data. |
+| Access control | The console requires a signed-in Supabase session. Text replies validate the bearer token in server middleware; the voice relay validates a token before starting a gateway session. | Keep every new server operation authenticated and enforce row-level policies before adding user-owned tables. |
 
-Cloud registration added the generated auth-token middleware for server functions. That middleware attaches a session token; it does not, by itself, protect each server function or the WebSocket voice relay. The live relay's origin check is not a user identity check. Do not treat enabling Cloud or adding database RLS as a substitute for protecting those entry points.
+Client middleware attaches the session token to server-function calls. The protected text function and voice relay independently validate it; the live relay also checks the request origin. Do not treat client-side gating or an origin check as a substitute for authenticating new server entry points.
 
 ## 2. Security and ownership model
 
-- **One owner only.** The `public.user_roles` table is the authority for the `owner` role. A partial unique index makes it impossible to assign that role to two accounts. There is no `is_owner` column on the profile and no role derived from editable user metadata.
-- **No “first signup wins.”** The first public signup must never become owner automatically. Create/invite the intended account through Cloud user management, then assign its verified Auth user UUID once using the bootstrap statement below. Unknown accounts get no owner access.
-- **Magic links, not passwords.** Permit only the intended existing account to request an email link. The app should use `signInWithOtp` with `shouldCreateUser: false`, and the Cloud email provider and same-origin redirect URLs must be configured before this can work. Do not enable public self-registration or automatic email confirmation as a shortcut.
-- **Stable cross-session identity.** Store user-owned rows against the Auth user's UUID through `public.profiles`. Every request must be authenticated; RLS then limits rows to the same owner UUID. A signed-in session alone does not restore data—the app must also load preferences and conversations from the database.
-- **Least privilege.** No public/anonymous table grants or policies. Client access is limited by both SQL grants and RLS. Provider tokens, refresh tokens, API keys, and webhook secrets never belong in profiles, connection metadata, messages, or action logs.
+- **Multi-user access.** Public email magic-link signup is enabled by the app. Configure and monitor signup and email delivery in the Supabase project.
+- **Magic links, not passwords.** The app uses `signInWithOtp` with `shouldCreateUser: true`. Configure the email provider and exact same-origin redirect URLs in Supabase Auth before deployment.
+- **Stable cross-session identity.** Supabase Auth maintains the browser session. Any future user-owned rows must reference the authenticated user's UUID and be isolated with row-level security.
+- **Least privilege.** The browser receives only the publishable key. Never expose a service-role key in the browser or store provider tokens, refresh tokens, API keys, and webhook secrets in application data.
 - **Privacy.** Conversation text and voice transcripts can contain sensitive personal data. Store text only when persistence is implemented, never raw audio. Define and communicate a retention/deletion policy before enabling transcript persistence in the UI.
 
 The intended browser sign-in call is:
@@ -39,12 +38,12 @@ await supabase.auth.signInWithOtp({
   email,
   options: {
     emailRedirectTo: window.location.origin,
-    shouldCreateUser: false,
+    shouldCreateUser: true,
   },
 });
 ```
 
-This specification does not add the sign-in screen or configure email delivery. Those are separate implementation and Cloud-auth settings. A private, app-owned sign-in screen should avoid confirming whether a particular email is registered.
+The app's sign-in screen returns a generic success message so it does not confirm whether an address has an account. Supabase email delivery and the site's allowed redirect URLs remain project-level settings.
 
 ## 3. Entity map
 

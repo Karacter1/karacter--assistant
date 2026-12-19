@@ -64,6 +64,21 @@ Create an original JARVIS-inspired interface. Do not use copyrighted Marvel logo
 
 This project was built with [Lovable](https://lovable.dev).
 
+## Supabase setup
+
+1. Create a Supabase project and enable email authentication with magic links.
+2. Copy `.env.example` to `.env` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from the project's API settings. Set the matching server-side `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` values as well.
+3. In Supabase Auth URL Configuration, set the site URL and allow the local development URL and your production Vercel URL as redirects.
+4. Add the same four environment variables to Vercel for Development, Preview, and Production, then redeploy.
+
+The Supabase publishable key is safe for browser use; never expose a service-role key in the client or commit it to Git. Authentication is enabled, but conversations, voice captions, and preferences remain temporary browser state. No application tables or migrations are required for the current auth-only scope.
+
+## Deploying to Vercel
+
+Import the repository into Vercel. The Vercel Nitro preset is selected in `vite.config.ts`; `vercel.json` configures the npm install and production build commands. Vercel builds the app with `npm run build`.
+
+The live voice relay currently uses Worker-specific `WebSocketPair` and `waitUntil` APIs. Vercel's Nitro WebSocket support uses a different adapter, so the SSR deployment configuration alone does not make the voice relay Vercel-compatible; that route needs a Vercel/Nitro WebSocket migration before voice sessions can be considered production-ready there.
+
 ## Build with Lovable
 
 Continue developing this project in the [Lovable editor](https://lovable.dev).

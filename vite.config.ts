@@ -11,6 +11,7 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { liveVoiceDev } from "./live-vite-plugin";
 
 export default defineConfig({
+  nitro: { preset: "vercel" },
   vite: {
     plugins: [liveVoiceDev()],
   },

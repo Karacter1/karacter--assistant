@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
+import type { Session } from "@supabase/supabase-js";
 import {
   Activity,
   AudioLines,
@@ -29,10 +30,12 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { askKaracter } from "@/lib/karacter.functions";
 import { DEFAULT_LIVE_VOICE, isLiveVoiceId, LIVE_VOICE_OPTIONS, type LiveVoiceId } from "@/lib/live-voice-options";
 import { cn } from "@/lib/utils";
 import { useLiveVoice, type LiveEvent } from "@/hooks/use-live-voice";
+import { supabase } from "@/integrations/supabase/client";
 
 type TextMessage = { role: "user" | "assistant"; content: string };
 type DialogueLine = {
@@ -74,6 +77,174 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [email, setEmail] = useState("");
+  const [authPending, setAuthPending] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+
+    try {
+      const auth = supabase.auth;
+      const { data } = auth.onAuthStateChange((_event, nextSession) => {
+        if (!active) return;
+        setSession(nextSession);
+        setAuthReady(true);
+        setAuthError(null);
+      });
+      unsubscribe = () => data.subscription.unsubscribe();
+
+      void auth.getSession().then(({ data: sessionData, error }) => {
+        if (!active) return;
+        if (error) {
+          setAuthError("KARACTER could not verify your session. Please try again.");
+          console.error("Supabase session check failed", error);
+        } else {
+          setSession(sessionData.session);
+        }
+        setAuthReady(true);
+      }).catch((error: unknown) => {
+        if (!active) return;
+        setAuthError("KARACTER could not verify your session. Please try again.");
+        setAuthReady(true);
+        console.error("Supabase session check failed", error);
+      });
+    } catch (error) {
+      setAuthError("Authentication is not configured. Add the Supabase environment variables.");
+      setAuthReady(true);
+      console.error("Supabase client initialization failed", error);
+    }
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, []);
+
+  const requestMagicLink = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || authPending) return;
+
+    setAuthPending(true);
+    setAuthError(null);
+    setAuthNotice(null);
+    try {
+      const { error } = await supabase.auth.signInWithOtp({
+        email: trimmedEmail,
+        options: {
+          emailRedirectTo: window.location.origin,
+          shouldCreateUser: true,
+        },
+      });
+      if (error) throw error;
+      setAuthNotice("If the address can receive sign-in links, one is on its way.");
+    } catch (error) {
+      console.error("Supabase magic-link request failed", error);
+      setAuthError("The sign-in link could not be sent. Check your email settings and try again.");
+    } finally {
+      setAuthPending(false);
+    }
+  };
+
+  const signOut = async () => {
+    setAuthError(null);
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+    } catch (error) {
+      console.error("Supabase sign-out failed", error);
+      setAuthError("KARACTER could not sign you out. Please try again.");
+    }
+  };
+
+  if (!authReady) {
+    return (
+      <main className="karacter-shell flex min-h-screen items-center justify-center px-6">
+        <p className="voice-notice" role="status">Verifying secure session…</p>
+      </main>
+    );
+  }
+
+  if (!session) {
+    return (
+      <SignInScreen
+        email={email}
+        error={authError}
+        notice={authNotice}
+        onEmailChange={setEmail}
+        onSubmit={(event) => void requestMagicLink(event)}
+        pending={authPending}
+      />
+    );
+  }
+
+  return <Dashboard authError={authError} email={session.user.email} onSignOut={() => void signOut()} />;
+}
+
+function SignInScreen({
+  email,
+  error,
+  notice,
+  onEmailChange,
+  onSubmit,
+  pending,
+}: {
+  email: string;
+  error: string | null;
+  notice: string | null;
+  onEmailChange: (value: string) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  pending: boolean;
+}) {
+  return (
+    <main className="karacter-shell flex min-h-screen items-center justify-center px-6 py-12">
+      <div className="karacter-grid-background" aria-hidden="true" />
+      <section className="hud-panel relative z-10 w-full max-w-md p-6 sm:p-8" aria-labelledby="sign-in-title">
+        <div className="karacter-wordmark mb-8">
+          <div className="brand-glyph" aria-hidden="true">K</div>
+          <div>
+            <div className="brand-name">KARACTER</div>
+            <div className="brand-edition">Personal intelligence</div>
+          </div>
+        </div>
+        <div className="intro-kicker">Secure access // Supabase Auth</div>
+        <h1 className="workspace-title mt-2 text-3xl" id="sign-in-title">Sign in</h1>
+        <p className="workspace-subtitle mb-6">Receive a one-time sign-in link by email.</p>
+        <form className="space-y-4" onSubmit={onSubmit}>
+          <label className="micro-label block" htmlFor="auth-email">EMAIL ADDRESS</label>
+          <Input
+            autoComplete="email"
+            className="border-hud-line bg-background/70"
+            id="auth-email"
+            onChange={(event) => onEmailChange(event.currentTarget.value)}
+            required
+            type="email"
+            value={email}
+          />
+          <Button className="w-full" disabled={pending || !email.trim()} type="submit">
+            {pending ? "Sending link…" : "Email me a sign-in link"}
+          </Button>
+        </form>
+        {notice && <p className="mt-4 text-sm text-hud-green" role="status">{notice}</p>}
+        {error && <p className="mt-4 text-sm text-destructive" role="alert">{error}</p>}
+        <p className="mt-6 text-sm text-muted-foreground">
+          Your conversations are temporary and are not saved to a database.
+        </p>
+      </section>
+    </main>
+  );
+}
+
+function Dashboard({ authError, email, onSignOut }: {
+  authError: string | null;
+  email: string | undefined;
+  onSignOut: () => void;
+}) {
   const askKaracterFn = useServerFn(askKaracter);
   const [selectedVoice, setSelectedVoice] = useState<LiveVoiceId>(DEFAULT_LIVE_VOICE);
   const [timeline, setTimeline] = useState<DialogueLine[]>([]);
@@ -229,6 +400,10 @@ function Index() {
               <span className={cn("status-light", call.status === "connected" && "status-light--live", call.status === "connecting" && "status-light--pending")} />
               {channelLabel}
             </div>
+            <div className="flex items-center gap-2">
+              <span className="max-w-32 truncate text-xs text-muted-foreground" title={email}>{email}</span>
+              <Button onClick={onSignOut} size="sm" type="button" variant="outline">Sign out</Button>
+            </div>
             <div>
               LOCAL TIME
               <time className="topbar-readout-value" dateTime={localTime?.iso}>
@@ -237,6 +412,7 @@ function Index() {
             </div>
           </div>
         </header>
+        {authError && <p className="mb-4 text-sm text-destructive" role="alert">{authError}</p>}
 
         <section className="workspace-intro" aria-labelledby="workspace-title">
           <div>

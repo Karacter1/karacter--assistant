@@ -2,6 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { GatewayError, streamResponse, type ResponsesInputItem } from "@lovable.dev/ai-gateway";
 import { z } from "zod";
 
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+
 const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string().trim().min(1).max(1600),
@@ -41,6 +43,7 @@ function logGatewayFailure(error: unknown, runId: string) {
 }
 
 export const askKaracter = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => requestSchema.parse(input))
   .handler(async ({ data }) => {
     const runId = crypto.randomUUID();

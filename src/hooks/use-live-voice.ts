@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { supabase } from "@/integrations/supabase/client";
 import type { LiveVoiceId } from "@/lib/live-voice-options";
 
 export type LiveEvent = {
@@ -305,6 +306,11 @@ function createLiveVoice(options: LiveOptions) {
     state = "starting";
     window.addEventListener("pagehide", stop);
     try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error("Sign in to start a voice session.");
+
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
       });
@@ -355,12 +361,14 @@ function createLiveVoice(options: LiveOptions) {
       deadline = setTimeout(() => fail("Voice session did not start"), 50_000);
       socket.onopen = () => {
         if (!starting()) return release();
-        send({ type: "app.start", sdp, voice: options.voice });
+        send({ type: "app.auth", access_token: accessToken });
       };
       socket.onmessage = ({ data }) => {
         try {
           const event: LiveEvent = JSON.parse(data);
-          if (event.type === "gateway.session.created") {
+          if (event.type === "app.authenticated") {
+            send({ type: "app.start", sdp, voice: options.voice });
+          } else if (event.type === "gateway.session.created") {
             void applyAnswer(event).catch(() => fail("Voice media negotiation failed"));
           } else if (event.type === "session.started") {
             activate();

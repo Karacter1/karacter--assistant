@@ -9,6 +9,7 @@ import {
   type ResponsesResponse,
 } from "@lovable.dev/ai-gateway";
 
+import { getSupabaseUserId } from "@/integrations/supabase/auth.server";
 import { DEFAULT_LIVE_VOICE, isLiveVoiceId, type LiveVoiceId } from "./live-voice-options";
 
 export type LiveConfig = {
@@ -84,9 +85,85 @@ export function handleLiveRequest(request: Request): Response {
   if (rejected) return rejected;
   const pair = new WebSocketPair();
   pair[1].accept();
-  bindLiveConnection(workerSocket(pair[1]), config, { waitUntil });
+  authorizeLiveConnection(workerSocket(pair[1]), config, { waitUntil });
   const response: ResponseInit & { webSocket: WebSocket } = { status: 101, webSocket: pair[0] };
   return new Response(null, response);
+}
+
+function authorizeLiveConnection(
+  browser: LiveSocket,
+  config: LiveConfig,
+  execution: LiveExecutionContext,
+): void {
+  let authenticating = false;
+  let authenticated = false;
+  let closed = false;
+
+  const timeout = setTimeout(() => reject("Sign-in required", 1008), 5000);
+  browser.onClose(() => {
+    closed = true;
+    clearTimeout(timeout);
+  });
+
+  function reject(message: string, closeCode: number) {
+    if (closed || authenticated) return;
+    closed = true;
+    clearTimeout(timeout);
+    try {
+      browser.send(JSON.stringify({ type: "app.error", error: { message } }));
+      browser.close(closeCode, "Authentication failed");
+    } catch (error) {
+      console.error("Could not close unauthenticated voice connection", error);
+    }
+  }
+
+  browser.onMessage((data) => {
+    if (closed || authenticated || authenticating) return;
+    authenticating = true;
+
+    void (async () => {
+      if (typeof data !== "string" || data.length > 4096) {
+        reject("Sign-in required", 1008);
+        return;
+      }
+
+      let payload: unknown;
+      try {
+        payload = JSON.parse(data);
+      } catch {
+        reject("Sign-in required", 1008);
+        return;
+      }
+      if (
+        !isRecord(payload) ||
+        payload["type"] !== "app.auth" ||
+        typeof payload["access_token"] !== "string"
+      ) {
+        reject("Sign-in required", 1008);
+        return;
+      }
+
+      try {
+        const userId = await getSupabaseUserId(payload["access_token"]);
+        if (closed) return;
+        if (!userId) {
+          reject("Your sign-in session is invalid or expired.", 1008);
+          return;
+        }
+
+        authenticated = true;
+        clearTimeout(timeout);
+        bindLiveConnection(browser, config, execution);
+        browser.send(JSON.stringify({ type: "app.authenticated" }));
+      } catch (error) {
+        if (closed) return;
+        console.error("Live Supabase authentication failed", {
+          errorName: error instanceof Error ? error.name : "UnknownError",
+        });
+        reject("Voice authentication is temporarily unavailable.", 1011);
+      }
+    })();
+  });
 }
 
 const conversationInstructions = `You are KARACTER AI, an original personal assistant: intelligent, composed, articulate, professional, and naturally conversational, with subtle wit that never distracts. Speak in concise, clear English; be candid when uncertain, and ask a focused question when a detail is missing. Do not invent personal history, live system readings, or completed actions.
