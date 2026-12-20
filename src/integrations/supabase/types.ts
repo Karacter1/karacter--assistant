@@ -21,6 +21,13 @@ type Table<Row, Insert, Update, Relationships extends Relationship[] = []> = {
   Relationships: Relationships
 }
 
+export type AssistantTaskStatus =
+  | "queued"
+  | "in_progress"
+  | "blocked"
+  | "completed"
+  | "cancelled"
+
 export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "17.1"
@@ -71,6 +78,35 @@ export type Database = {
           },
           {
             foreignKeyName: "action_audit_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      >
+      assistant_tasks: Table<
+        {
+          created_at: string
+          details: string
+          id: string
+          status: AssistantTaskStatus
+          title: string
+          updated_at: string
+          user_id: string
+        },
+        {
+          details?: string
+          title: string
+        },
+        {
+          details?: string
+          status?: AssistantTaskStatus
+          title?: string
+        },
+        [
+          {
+            foreignKeyName: "assistant_tasks_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"

@@ -53,7 +53,9 @@ function upgradeRequest(request: IncomingMessage): Request {
 
 function rejectUpgrade(socket: Duplex, status: number) {
   if (!socket.destroyed) {
-    socket.end(`HTTP/1.1 ${status} Voice connection rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    socket.end(
+      `HTTP/1.1 ${status} Voice connection rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+    );
   }
 }
 
@@ -78,12 +80,14 @@ export function liveVoiceDev(): Plugin {
               "/src/lib/live-relay.server.ts",
             )) as typeof import("./src/lib/live-relay.server");
             const config = relay.getLiveConfig();
-            const rejection = relay.validateLiveUpgrade(upgradeRequest(request), { allowMissingOrigin: true });
+            const rejection = relay.validateLiveUpgrade(upgradeRequest(request), {
+              allowMissingOrigin: true,
+            });
             if (rejection) return rejectUpgrade(socket, rejection.status);
             if (socket.destroyed) return;
             sockets.handleUpgrade(request, socket, head, (connection) => {
               const browser = liveSocket(connection);
-              relay.bindLiveConnection(browser, config, {
+              relay.authorizeLiveConnection(browser, config, {
                 waitUntil(task) {
                   void task.catch(() => browser.close(1011, "Voice processing failed"));
                 },

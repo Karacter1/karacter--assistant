@@ -53,7 +53,10 @@ export function getLiveConfig(): LiveConfig {
   return liveSettings;
 }
 
-export function validateLiveUpgrade(request: Request, options: { allowMissingOrigin?: boolean } = {}): Response | null {
+export function validateLiveUpgrade(
+  request: Request,
+  options: { allowMissingOrigin?: boolean } = {},
+): Response | null {
   const origin = request.headers.get("origin");
   if (origin === null ? !options.allowMissingOrigin : origin !== new URL(request.url).origin) {
     return new Response("Voice connection origin rejected", { status: 403 });
@@ -90,7 +93,7 @@ export function handleLiveRequest(request: Request): Response {
   return new Response(null, response);
 }
 
-function authorizeLiveConnection(
+export function authorizeLiveConnection(
   browser: LiveSocket,
   config: LiveConfig,
   execution: LiveExecutionContext,
@@ -341,13 +344,19 @@ export function bindLiveConnection(
     if (!content || !browserReady || !sessionID || greetingRequested || closing) return;
     greetingRequested = true;
     if (new TextEncoder().encode(content).length > 480) {
-      emit({ type: "app.greeting.error", error: { message: "The opening instructions are too long" } });
+      emit({
+        type: "app.greeting.error",
+        error: { message: "The opening instructions are too long" },
+      });
       return;
     }
     greetingCommand = { id: crypto.randomUUID(), type: "instructions" };
     greetingTimer = setTimeout(() => {
       clearGreeting();
-      emit({ type: "app.greeting.error", error: { message: "The opening could not be confirmed" } });
+      emit({
+        type: "app.greeting.error",
+        error: { message: "The opening could not be confirmed" },
+      });
     }, 10_000);
     sendGateway({
       type: "session.instructions.append",
@@ -458,7 +467,10 @@ export function bindLiveConnection(
           "The backend could not complete the previous answer. No external action was taken.",
       });
       if (taskRevision !== revision) return;
-      deliverResult(id, "The backend could not finish the answer. Ask whether the user wants to try again.");
+      deliverResult(
+        id,
+        "The backend could not finish the answer. Ask whether the user wants to try again.",
+      );
     } finally {
       if (task === controller) task = undefined;
       scheduleDelegation();
@@ -501,11 +513,21 @@ export function bindLiveConnection(
           clearGreeting();
           emit({ type: "app.greeting.accepted" });
         }
-      } else if (greetingCommand && event.type === "error" && event.error?.client_event_id === greetingCommand.id) {
+      } else if (
+        greetingCommand &&
+        event.type === "error" &&
+        event.error?.client_event_id === greetingCommand.id
+      ) {
         clearGreeting();
-        emit({ type: "app.greeting.error", error: { message: event.error.message ?? "The opening was rejected" } });
+        emit({
+          type: "app.greeting.error",
+          error: { message: event.error.message ?? "The opening was rejected" },
+        });
       }
-      if (event.type === "session.input_transcript.delta" || event.type === "session.output_transcript.delta") {
+      if (
+        event.type === "session.input_transcript.delta" ||
+        event.type === "session.output_transcript.delta"
+      ) {
         const role = event.type === "session.input_transcript.delta" ? "user" : "assistant";
         if (!event.delta?.trim()) return;
         const listeningSound = role === "user" && Boolean(task) && isListeningSound(event.delta);
@@ -536,7 +558,10 @@ export function bindLiveConnection(
             completedDelegation = undefined;
           }
           if (pendingDelegations.length) {
-            emit({ type: "app.delegation.pending", delegation_id: pendingDelegations[0]?.event.delegation?.id });
+            emit({
+              type: "app.delegation.pending",
+              delegation_id: pendingDelegations[0]?.event.delegation?.id,
+            });
           }
         }
         scheduleDelegation();
@@ -579,7 +604,8 @@ export function bindLiveConnection(
         try {
           for await (const event of accepted) receiveGateway(event);
         } catch {
-          if (!closing) emit({ type: "app.error", error: { message: "Voice gateway connection failed" } });
+          if (!closing)
+            emit({ type: "app.error", error: { message: "Voice gateway connection failed" } });
         } finally {
           finish();
         }
@@ -589,7 +615,8 @@ export function bindLiveConnection(
 
   browser.onMessage((data) => {
     try {
-      if (typeof data !== "string" || data.length > 64 * 1024) throw new Error("Invalid client message");
+      if (typeof data !== "string" || data.length > 64 * 1024)
+        throw new Error("Invalid client message");
       const parsed: unknown = JSON.parse(data);
       if (!isRecord(parsed)) throw new Error("Invalid client message");
       const event = parsed;
@@ -631,7 +658,10 @@ export function bindLiveConnection(
       }
       sendGateway({ type: "gateway.heartbeat" });
     } catch {
-      emit({ type: "app.error", error: { message: "Voice connection could not be started or continued" } });
+      emit({
+        type: "app.error",
+        error: { message: "Voice connection could not be started or continued" },
+      });
       stop();
     }
   });

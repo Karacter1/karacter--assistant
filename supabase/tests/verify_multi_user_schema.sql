@@ -15,7 +15,11 @@ BEGIN
       ('messages', 'Users can read their own messages'),
       ('messages', 'Users can append their own user messages'),
       ('connected_services', 'Users can read their own connected service metadata'),
-      ('action_audit', 'Users can read their own action audit')
+      ('action_audit', 'Users can read their own action audit'),
+      ('assistant_tasks', 'Users can read their own assistant tasks'),
+      ('assistant_tasks', 'Users can create their own assistant tasks'),
+      ('assistant_tasks', 'Users can update their own assistant tasks'),
+      ('assistant_tasks', 'Users can delete their own assistant tasks')
     ) AS expected_policies(table_name, policy_name)
   LOOP
     IF NOT EXISTS (
@@ -48,7 +52,11 @@ BEGIN
         ('messages', 'Users can read their own messages'),
         ('messages', 'Users can append their own user messages'),
         ('connected_services', 'Users can read their own connected service metadata'),
-        ('action_audit', 'Users can read their own action audit')
+        ('action_audit', 'Users can read their own action audit'),
+        ('assistant_tasks', 'Users can read their own assistant tasks'),
+        ('assistant_tasks', 'Users can create their own assistant tasks'),
+        ('assistant_tasks', 'Users can update their own assistant tasks'),
+        ('assistant_tasks', 'Users can delete their own assistant tasks')
       ) AS expected_count(table_name, policy_name)
       WHERE expected_count.table_name = expected.table_name
     ) THEN
@@ -78,7 +86,8 @@ BEGIN
         ON schema.oid = relation.relnamespace
       WHERE schema.nspname = 'public'
         AND relation.relname IN (
-          'profiles', 'conversations', 'messages', 'connected_services', 'action_audit'
+          'profiles', 'conversations', 'messages', 'connected_services',
+          'action_audit', 'assistant_tasks'
         )
         AND relation.relkind = 'r'
         AND pg_catalog.has_table_privilege('anon', relation.oid, privilege_name)
@@ -115,6 +124,48 @@ BEGIN
     'INSERT'
   ) IS NOT TRUE THEN
     RAISE EXCEPTION 'Authenticated users lack the message insert grant expected by the user-message RLS policy';
+  END IF;
+
+  IF pg_catalog.has_column_privilege(
+    'authenticated',
+    'public.assistant_tasks',
+    'user_id',
+    'INSERT'
+  ) OR pg_catalog.has_column_privilege(
+    'authenticated',
+    'public.assistant_tasks',
+    'user_id',
+    'UPDATE'
+  ) THEN
+    RAISE EXCEPTION 'Authenticated users can set or change assistant task ownership';
+  END IF;
+
+  IF pg_catalog.has_column_privilege(
+    'authenticated',
+    'public.assistant_tasks',
+    'status',
+    'INSERT'
+  ) OR pg_catalog.has_column_privilege(
+    'authenticated',
+    'public.assistant_tasks',
+    'status',
+    'UPDATE'
+  ) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Assistant task status grants do not match the expected insert/update permissions';
+  END IF;
+
+  IF pg_catalog.has_column_privilege(
+    'authenticated',
+    'public.assistant_tasks',
+    'title',
+    'INSERT'
+  ) IS NOT TRUE OR pg_catalog.has_column_privilege(
+    'authenticated',
+    'public.assistant_tasks',
+    'details',
+    'INSERT'
+  ) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Authenticated users cannot create assistant task title and details';
   END IF;
 END;
 $verify$;

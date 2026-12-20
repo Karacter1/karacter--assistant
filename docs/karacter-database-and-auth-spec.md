@@ -4,7 +4,7 @@
 
 The app supports Supabase email magic-link signup/sign-in. Its text server function and live voice relay validate the Supabase access token before requesting AI Gateway work. The app does not currently persist conversations, captions, preferences, or usage.
 
-The multi-user schema is defined in [`supabase/migrations/20261219232200_multi_user_application_schema.sql`](../supabase/migrations/20261219232200_multi_user_application_schema.sql). It is a local migration file only; it has **not** been applied to the configured Supabase project. Supabase Auth itself does not require these application tables.
+The base multi-user schema is defined in [`supabase/migrations/20261219232200_multi_user_application_schema.sql`](../supabase/migrations/20261219232200_multi_user_application_schema.sql); you reported that migration applied successfully. Supabase Auth itself does not require these application tables.
 
 Production use still requires operator configuration and verification of Supabase URL/key environment variables, email delivery, Auth redirect allowlists, and Vercel settings. The live voice relay also needs separate Vercel runtime compatibility work.
 
@@ -26,12 +26,19 @@ The migration replaces the former single-owner proposal. It creates:
 | `messages`           | Per-user messages. Users may append only their own `user` messages; trusted server code is responsible for assistant messages.                        |
 | `connected_services` | Non-secret connection metadata. Users can read their own rows; writes are reserved for trusted server code. Never store provider credentials here.    |
 | `action_audit`       | Per-user audit records. Users can read their own rows; writes are reserved for trusted server code.                                                   |
+| `assistant_tasks`    | Per-user task tracking. Users can manage only their own task title, details, and status.                                                              |
 
 There is no `user_roles` or `is_owner()` mechanism: every authenticated user owns their own rows via `auth.uid()`. Grants are restricted alongside row-level security, and the migration revokes table privileges from `anon` and `PUBLIC`. Review default/schema grants against the target project's settings before deployment.
 
 The schema is not yet wired to the UI, so applying it alone will not make data persistent. Before using these tables, implement and test the corresponding reads/writes, retention/deletion behavior, and server-side writes. The audit and service tables intentionally have no client write path; assistant messages and trusted metadata writes will need a server-only service-role client or a narrowly granted secure database function.
 
 The migration uses PostgreSQL 15+ syntax for the audit/conversation composite foreign key. Confirm the target database version before applying it.
+
+## First feature: assistant task tracking
+
+The initial task feature is deliberately limited to recording and tracking tasks. Its schema is in [`supabase/migrations/20261220031300_assistant_tasks.sql`](../supabase/migrations/20261220031300_assistant_tasks.sql). Each row belongs to the authenticated user and supports a title, optional details, and these states: `queued`, `in_progress`, `blocked`, `completed`, and `cancelled`. `updated_at` is maintained by a database trigger.
+
+This schema does **not** make KARACTER execute work or produce a report. It excludes due dates, schedules, reminders, task history, and generated report fields; those need separate behavior and schema decisions. It is not yet connected to server functions or the UI, and it has not been applied to Supabase.
 
 ## AI Gateway limits, tokens, and credits
 
@@ -47,12 +54,12 @@ The AI Gateway SDK documents default generation retry behavior of up to two retr
 
 **Practical conclusion:** the app currently has no explicit per-user rate limiting, token budgeting, or credit enforcement. Authentication prevents anonymous use of these two paths, but any signed-in user can request gateway work subject to upstream limits. If user quotas or charge reporting are required, add server-enforced request throttling and an append-only usage ledger populated only from trusted gateway usage data. Do not treat client-reported values or the voice UI timer as authoritative billing data. The current integration does not expose a verified text-token/credit accounting path to this app, so token/credit quotas should not be implemented from estimates.
 
-## Before applying the migration
+## Before applying the task-tracking migration
 
-1. Review the SQL and target Supabase project's grants, PostgreSQL version, Auth setup, and backup/rollback plan.
-2. Apply it through the project's reviewed Supabase migration workflow; do not execute the old owner-only SQL or bootstrap an owner role.
-3. Verify RLS is enabled on all five tables and test two distinct authenticated users: each must be unable to read or alter the other's rows.
-4. Verify `anon`/`PUBLIC` cannot access the tables; test that clients cannot write assistant messages, gateway usage, connected-service state, or audit outcomes.
+1. Review the task migration and target Supabase project's grants, PostgreSQL version, Auth setup, and backup/rollback plan.
+2. Apply the task migration through the reviewed Supabase migration workflow; the base multi-user migration was reported as already applied. Do not execute the old owner-only SQL or bootstrap an owner role.
+3. Verify RLS is enabled on all six tables and test two distinct authenticated users: each must be unable to read or alter the other's rows.
+4. Verify `anon`/`PUBLIC` cannot access the tables; test that clients cannot write assistant messages, gateway usage, connected-service state, or audit outcomes. For `assistant_tasks`, verify users cannot set or change `user_id`.
 5. Implement persistence and deletion/retention behavior in the application before presenting data as saved.
 
 ## Manual GitHub Actions workflow
