@@ -1,424 +1,68 @@
-# KARACTER database and authentication specification
+# KARACTER authentication, data, and usage
 
-> **Current decision supersedes the owner-only design below:** KARACTER allows multiple users to register/sign in by email magic link and does not store profile preferences. Do not apply the one-owner role/bootstrap SQL in this document as-is. Authentication uses the built-in Auth user records and needs no application `profiles` table or custom schema migration. Any future user-owned application rows must reference the authenticated user's ID and be isolated with row-level policies. Until persistence is separately implemented, conversations and captions remain temporary browser state.
+## Current status
 
-**Status:** The app uses a user-managed Supabase project configured through environment variables. Email magic-link signup/sign-in and server-side session verification are implemented. The original owner-only schema proposal below is historical reference only and has **not** been applied. The app uses Auth-only accounts; no custom database schema is needed for sign-in, and user content is not persisted.
+The app supports Supabase email magic-link signup/sign-in. Its text server function and live voice relay validate the Supabase access token before requesting AI Gateway work. The app does not currently persist conversations, captions, preferences, or usage.
 
-**Current target:** multiple user accounts, passwordless email magic-link signup/sign-in, and no application data persistence. The historical schema below targets PostgreSQL 15+.
+The multi-user schema is defined in [`supabase/migrations/20261219232200_multi_user_application_schema.sql`](../supabase/migrations/20261219232200_multi_user_application_schema.sql). It is a local migration file only; it has **not** been applied to the configured Supabase project. Supabase Auth itself does not require these application tables.
 
-## 1. Product and runtime audit
+Production use still requires operator configuration and verification of Supabase URL/key environment variables, email delivery, Auth redirect allowlists, and Vercel settings. The live voice relay also needs separate Vercel runtime compatibility work.
 
-The current console is a working voice/text interface, but its user data is temporary:
+## Authentication
 
-| Area | Current behavior | Database direction |
-| --- | --- | --- |
-| Text conversation | `textHistory` is React state and is capped at 12 messages for model context. It disappears on refresh. | Store completed user and assistant messages under a conversation; load history only for the signed-in owner. |
-| Voice captions | Transcript deltas are accumulated in browser state. They are not written to storage; incomplete utterances may be visible. | Persist completed transcript segments only. Do not store microphone audio. |
-| Voice choice | `vesper` or `marin` is a browser default and resets on refresh. | Store the selected voice on the owner's profile. |
-| Suggestions | The opt-in switch is browser state and resets on refresh. | Store the opt-in preference; default it to off. |
-| Voice usage | Usage and the 15-second minimum display are local session state. | Store verified gateway-reported usage, not a client-calculated charge. No billing ledger is implied. |
-| Connected apps/devices | The screen truthfully reports zero connections; no provider is implemented. | Keep an empty metadata table ready for a future, explicitly selected integration. Never store provider secrets there. |
-| Action transparency | No external action is currently executed or audited. | Reserve a server-written, append-only audit table for future verified proposals and actions. Do not create fake rows. |
-| Access control | The console requires a signed-in Supabase session. Text replies validate the bearer token in server middleware; the voice relay validates a token before starting a gateway session. | Keep every new server operation authenticated and enforce row-level policies before adding user-owned tables. |
+- Users can create accounts and sign in by email magic link (`shouldCreateUser: true`).
+- The browser uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The server validates tokens using `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Never use a service-role key in the browser.
+- Configure the Supabase Auth email provider and allow the local and production app URLs as redirects.
+- Client route gating is UX only. New server functions must independently require and validate the user's token.
 
-Client middleware attaches the session token to server-function calls. The protected text function and voice relay independently validate it; the live relay also checks the request origin. Do not treat client-side gating or an origin check as a substitute for authenticating new server entry points.
+## Multi-user schema
 
-## 2. Security and ownership model
+The migration replaces the former single-owner proposal. It creates:
 
-- **Multi-user access.** Public email magic-link signup is enabled by the app. Configure and monitor signup and email delivery in the Supabase project.
-- **Magic links, not passwords.** The app uses `signInWithOtp` with `shouldCreateUser: true`. Configure the email provider and exact same-origin redirect URLs in Supabase Auth before deployment.
-- **Stable cross-session identity.** Supabase Auth maintains the browser session. Any future user-owned rows must reference the authenticated user's UUID and be isolated with row-level security.
-- **Least privilege.** The browser receives only the publishable key. Never expose a service-role key in the browser or store provider tokens, refresh tokens, API keys, and webhook secrets in application data.
-- **Privacy.** Conversation text and voice transcripts can contain sensitive personal data. Store text only when persistence is implemented, never raw audio. Define and communicate a retention/deletion policy before enabling transcript persistence in the UI.
+| Table                | Purpose and access                                                                                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `profiles`           | One row per Auth identity, created by an Auth-user trigger; a user can read their own profile and update only preferences.                            |
+| `conversations`      | Per-user text/voice session metadata. RLS scopes reads and writes to the authenticated user. Authenticated clients cannot write gateway usage fields. |
+| `messages`           | Per-user messages. Users may append only their own `user` messages; trusted server code is responsible for assistant messages.                        |
+| `connected_services` | Non-secret connection metadata. Users can read their own rows; writes are reserved for trusted server code. Never store provider credentials here.    |
+| `action_audit`       | Per-user audit records. Users can read their own rows; writes are reserved for trusted server code.                                                   |
 
-The intended browser sign-in call is:
+There is no `user_roles` or `is_owner()` mechanism: every authenticated user owns their own rows via `auth.uid()`. Grants are restricted alongside row-level security, and the migration revokes table privileges from `anon` and `PUBLIC`. Review default/schema grants against the target project's settings before deployment.
 
-```ts
-await supabase.auth.signInWithOtp({
-  email,
-  options: {
-    emailRedirectTo: window.location.origin,
-    shouldCreateUser: true,
-  },
-});
-```
+The schema is not yet wired to the UI, so applying it alone will not make data persistent. Before using these tables, implement and test the corresponding reads/writes, retention/deletion behavior, and server-side writes. The audit and service tables intentionally have no client write path; assistant messages and trusted metadata writes will need a server-only service-role client or a narrowly granted secure database function.
 
-The app's sign-in screen returns a generic success message so it does not confirm whether an address has an account. Supabase email delivery and the site's allowed redirect URLs remain project-level settings.
+The migration uses PostgreSQL 15+ syntax for the audit/conversation composite foreign key. Confirm the target database version before applying it.
 
-## 3. Entity map
+## AI Gateway limits, tokens, and credits
 
-```text
-auth.users
-  ├── public.profiles            one row per Auth identity; preferences
-  └── public.user_roles          protected role assignment; one global owner
-          │
-          └── owner-only access to:
-              ├── public.conversations
-              │     └── public.messages
-              ├── public.connected_services   future, non-secret metadata only
-              └── public.action_audit         future, trusted server writes only
-```
+What the current code does:
 
-`profiles` and `user_roles` are the only application tables that reference `auth.users`. Other application rows reference `public.profiles`, so deleting the Auth identity cascades through the profile to its application data.
+- Calls the Lovable AI Gateway server-side with `openai/gpt-6-astra` for text and delegated voice reasoning, and `openai/gpt-live-1.1` for live voice.
+- Requires a signed-in Supabase session for the text and voice gateway paths. Authentication is not a usage quota.
+- Limits text requests to 12 messages, each at most 1,600 characters. This is a character bound, **not** a token budget. The request does not set an explicit output-token cap or a per-user request quota.
+- Displays live voice usage in seconds when reported by the gateway, applying a 15-second minimum for the UI's “billable voice” display. That value is browser state only; it is not saved or used to enforce or charge a user's allowance.
+- Logs safe gateway error metadata. It does not keep a per-user token/credit ledger or reconcile charges.
 
-## 4. One-time schema migration
+The AI Gateway SDK documents default generation retry behavior of up to two retries within a 10-second retry-wait budget, limited to the gateway's native pre-upstream rate-limit rejection and replayable requests. This is retry behavior, not a KARACTER quota. Live sessions do not have SDK retry settings. Actual account credits, provider costs, model pricing, and gateway rate-limit thresholds are controlled outside this repository; check the relevant Lovable AI Gateway/account dashboard and provider terms for authoritative values.
 
-Apply the following as a single, reviewed Lovable Database migration **only when ready to add persistence**. Each `CREATE TABLE public...` is followed immediately by its explicit grants, then RLS, then its policies. There is deliberately no `anon` grant, public policy, owner seed row, or fake connected service.
+**Practical conclusion:** the app currently has no explicit per-user rate limiting, token budgeting, or credit enforcement. Authentication prevents anonymous use of these two paths, but any signed-in user can request gateway work subject to upstream limits. If user quotas or charge reporting are required, add server-enforced request throttling and an append-only usage ledger populated only from trusted gateway usage data. Do not treat client-reported values or the voice UI timer as authoritative billing data. The current integration does not expose a verified text-token/credit accounting path to this app, so token/credit quotas should not be implemented from estimates.
 
-```sql
--- KARACTER core schema. Apply once through Lovable Database migrations.
--- Do not put credentials or provider tokens in these tables.
+## Before applying the migration
 
--- 1) Types
-CREATE TYPE public.app_role AS ENUM ('owner');
+1. Review the SQL and target Supabase project's grants, PostgreSQL version, Auth setup, and backup/rollback plan.
+2. Apply it through the project's reviewed Supabase migration workflow; do not execute the old owner-only SQL or bootstrap an owner role.
+3. Verify RLS is enabled on all five tables and test two distinct authenticated users: each must be unable to read or alter the other's rows.
+4. Verify `anon`/`PUBLIC` cannot access the tables; test that clients cannot write assistant messages, gateway usage, connected-service state, or audit outcomes.
+5. Implement persistence and deletion/retention behavior in the application before presenting data as saved.
 
--- 2) Owner preferences
-CREATE TABLE public.profiles (
-  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  preferred_voice TEXT NOT NULL DEFAULT 'vesper'
-    CHECK (preferred_voice IN ('vesper', 'marin')),
-  suggestions_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-GRANT SELECT ON public.profiles TO authenticated;
-GRANT UPDATE (preferred_voice, suggestions_enabled) ON public.profiles TO authenticated;
-GRANT ALL ON public.profiles TO service_role;
-ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+## Manual GitHub Actions workflow
 
--- 3) Roles are separate from profile data. The partial unique index below
---    enforces a single owner across the entire application.
-CREATE TABLE public.user_roles (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  role public.app_role NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT user_roles_user_role_key UNIQUE (user_id, role)
-);
-GRANT SELECT ON public.user_roles TO authenticated;
-GRANT ALL ON public.user_roles TO service_role;
-ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
+The [Supabase migrations workflow](../.github/workflows/supabase-migrations.yml) is started manually from the repository's default branch under **Actions → Supabase migrations → Run workflow**. It defaults to a remote connection check and migration dry-run. To apply, choose `apply` and enter `APPLY:<project-ref>`; the job pushes pending migrations, checks RLS/policy counts and anonymous table access, then reports migration history and outcome in the Actions run summary. Failures are reported as failed workflow steps.
 
-CREATE UNIQUE INDEX user_roles_single_owner_idx
-  ON public.user_roles (role)
-  WHERE role = 'owner';
+Configure a GitHub Actions environment named `supabase-production` and add these environment secrets (or repository/org Actions secrets with the same names):
 
-CREATE POLICY "Users can read their own role"
-  ON public.user_roles
-  FOR SELECT
-  TO authenticated
-  USING (user_id = (SELECT auth.uid()));
+- `SUPABASE_ACCESS_TOKEN`: a user-scoped Supabase personal access token accepted by the CLI. The post-migration SQL verification requires database-read capability; project-scoped or organization-scoped tokens are not accepted by `supabase login`.
+- `SUPABASE_DB_PASSWORD`: the target project's database password.
+- `SUPABASE_PROJECT_ID`: target project reference. The workflow rejects it unless it matches `supabase/config.toml`.
 
--- This helper checks only the currently authenticated identity; callers
--- cannot supply another user's UUID. SECURITY DEFINER avoids recursive RLS.
-CREATE OR REPLACE FUNCTION public.is_owner()
-RETURNS BOOLEAN
-LANGUAGE SQL
-STABLE
-SECURITY DEFINER
-SET search_path = ''
-AS $function$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.user_roles AS r
-    WHERE r.user_id = (SELECT auth.uid())
-      AND r.role = 'owner'
-  );
-$function$;
-REVOKE ALL ON FUNCTION public.is_owner() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.is_owner() TO authenticated, service_role;
-
-CREATE POLICY "Owner can read own profile"
-  ON public.profiles
-  FOR SELECT
-  TO authenticated
-  USING (id = (SELECT auth.uid()) AND (SELECT public.is_owner()));
-
-CREATE POLICY "Owner can update own preferences"
-  ON public.profiles
-  FOR UPDATE
-  TO authenticated
-  USING (id = (SELECT auth.uid()) AND (SELECT public.is_owner()))
-  WITH CHECK (id = (SELECT auth.uid()) AND (SELECT public.is_owner()));
-
--- Create a profile for each Auth identity, but never assign the owner role
--- from a signup trigger. Assignment is an explicit, one-time operator action.
-CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $function$
-BEGIN
-  INSERT INTO public.profiles (id)
-  VALUES (NEW.id)
-  ON CONFLICT (id) DO NOTHING;
-  RETURN NEW;
-END;
-$function$;
-REVOKE ALL ON FUNCTION public.handle_new_auth_user() FROM PUBLIC, anon, authenticated;
-
-CREATE TRIGGER karacter_on_auth_user_created
-  AFTER INSERT ON auth.users
-  FOR EACH ROW
-  EXECUTE FUNCTION public.handle_new_auth_user();
-
--- Backfill profiles for Auth identities that existed before this migration.
-INSERT INTO public.profiles (id)
-SELECT u.id
-FROM auth.users AS u
-ON CONFLICT (id) DO NOTHING;
-
--- Maintain updated_at for editable metadata.
-CREATE OR REPLACE FUNCTION public.set_updated_at()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SET search_path = ''
-AS $function$
-BEGIN
-  NEW.updated_at = now();
-  RETURN NEW;
-END;
-$function$;
-
-CREATE TRIGGER profiles_set_updated_at
-  BEFORE UPDATE ON public.profiles
-  FOR EACH ROW
-  EXECUTE FUNCTION public.set_updated_at();
-
--- 4) Conversations. Gateway usage is server-reported only; authenticated
---    clients cannot insert or update duration/usage columns.
-CREATE TABLE public.conversations (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL DEFAULT auth.uid()
-    REFERENCES public.profiles(id) ON DELETE CASCADE,
-  session_type TEXT NOT NULL
-    CHECK (session_type IN ('voice', 'text', 'hybrid')),
-  voice_id TEXT NOT NULL DEFAULT 'vesper'
-    CHECK (voice_id IN ('vesper', 'marin')),
-  status TEXT NOT NULL DEFAULT 'active'
-    CHECK (status IN ('active', 'completed', 'aborted', 'failed', 'timed_out')),
-  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  ended_at TIMESTAMPTZ,
-  duration_seconds INTEGER CHECK (duration_seconds IS NULL OR duration_seconds >= 0),
-  gateway_usage_seconds INTEGER
-    CHECK (gateway_usage_seconds IS NULL OR gateway_usage_seconds >= 0),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT conversations_end_after_start
-    CHECK (ended_at IS NULL OR ended_at >= started_at),
-  CONSTRAINT conversations_id_user_key UNIQUE (id, user_id)
-);
-GRANT SELECT, DELETE ON public.conversations TO authenticated;
-GRANT INSERT (session_type, voice_id) ON public.conversations TO authenticated;
-GRANT UPDATE (status, ended_at) ON public.conversations TO authenticated;
-GRANT ALL ON public.conversations TO service_role;
-ALTER TABLE public.conversations ENABLE ROW LEVEL SECURITY;
-
-CREATE INDEX conversations_user_started_idx
-  ON public.conversations (user_id, started_at DESC);
-
-CREATE POLICY "Owner can read own conversations"
-  ON public.conversations
-  FOR SELECT
-  TO authenticated
-  USING (user_id = (SELECT auth.uid()) AND (SELECT public.is_owner()));
-
-CREATE POLICY "Owner can create own conversations"
-  ON public.conversations
-  FOR INSERT
-  TO authenticated
-  WITH CHECK (user_id = (SELECT auth.uid()) AND (SELECT public.is_owner()));
-
-CREATE POLICY "Owner can update own conversation status"
-  ON public.conversations
-  FOR UPDATE
-  TO authenticated
-  USING (user_id = (SELECT auth.uid()) AND (SELECT public.is_owner()))
-  WITH CHECK (user_id = (SELECT auth.uid()) AND (SELECT public.is_owner()));
-
-CREATE POLICY "Owner can delete own conversations"
-  ON public.conversations
-  FOR DELETE
-  TO authenticated
-  USING (user_id = (SELECT auth.uid()) AND (SELECT public.is_owner()));
-
--- 5) Messages. The client may append only the owner's user messages.
---    Assistant messages must be written by a trusted server operation.
-CREATE TABLE public.messages (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  conversation_id UUID NOT NULL,
-  user_id UUID NOT NULL DEFAULT auth.uid()
-    REFERENCES public.profiles(id) ON DELETE CASCADE,
-  speaker TEXT NOT NULL CHECK (speaker IN ('user', 'assistant')),
-  source TEXT NOT NULL CHECK (source IN ('voice', 'text')),
-  content TEXT NOT NULL CHECK (char_length(content) BETWEEN 1 AND 20000),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT messages_conversation_owner_fk
-    FOREIGN KEY (conversation_id, user_id)
-    REFERENCES public.conversations (id, user_id)
-    ON DELETE CASCADE
-);
-GRANT SELECT, INSERT ON public.messages TO authenticated;
-GRANT ALL ON public.messages TO service_role;
-ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
-
-CREATE INDEX messages_user_created_idx
-  ON public.messages (user_id, created_at DESC);
-CREATE INDEX messages_conversation_created_idx
-  ON public.messages (conversation_id, created_at, id);
-
-CREATE POLICY "Owner can read own messages"
-  ON public.messages
-  FOR SELECT
-  TO authenticated
-  USING (user_id = (SELECT auth.uid()) AND (SELECT public.is_owner()));
-
-CREATE POLICY "Owner can append own user messages"
-  ON public.messages
-  FOR INSERT
-  TO authenticated
-  WITH CHECK (
-    user_id = (SELECT auth.uid())
-    AND speaker = 'user'
-    AND (SELECT public.is_owner())
-  );
-
--- 6) Connection metadata only. Tokens, keys and credentials are intentionally
---    excluded. Only trusted server code may create or change a connection.
-CREATE TABLE public.connected_services (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL DEFAULT auth.uid()
-    REFERENCES public.profiles(id) ON DELETE CASCADE,
-  service_key TEXT NOT NULL CHECK (char_length(btrim(service_key)) BETWEEN 1 AND 80),
-  display_name TEXT NOT NULL CHECK (char_length(btrim(display_name)) BETWEEN 1 AND 120),
-  status TEXT NOT NULL DEFAULT 'pending'
-    CHECK (status IN ('pending', 'connected', 'disconnected', 'error')),
-  auth_type TEXT NOT NULL
-    CHECK (auth_type IN ('oauth2', 'api_key', 'webhook', 'none')),
-  scopes TEXT[] NOT NULL DEFAULT '{}',
-  account_label TEXT,
-  last_verified_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT connected_services_user_service_key UNIQUE (user_id, service_key),
-  CONSTRAINT connected_services_id_user_key UNIQUE (id, user_id)
-);
-GRANT SELECT ON public.connected_services TO authenticated;
-GRANT ALL ON public.connected_services TO service_role;
-ALTER TABLE public.connected_services ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "Owner can read own connected service metadata"
-  ON public.connected_services
-  FOR SELECT
-  TO authenticated
-  USING (user_id = (SELECT auth.uid()) AND (SELECT public.is_owner()));
-
-CREATE INDEX connected_services_user_idx
-  ON public.connected_services (user_id);
-
-CREATE TRIGGER connected_services_set_updated_at
-  BEFORE UPDATE ON public.connected_services
-  FOR EACH ROW
-  EXECUTE FUNCTION public.set_updated_at();
-
--- 7) Append-only action audit. Writes are reserved for trusted server code;
---    authenticated clients can read only their own rows. Do not log secrets.
-CREATE TABLE public.action_audit (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  action_id UUID NOT NULL,
-  user_id UUID NOT NULL DEFAULT auth.uid()
-    REFERENCES public.profiles(id) ON DELETE CASCADE,
-  conversation_id UUID,
-  service_key TEXT,
-  event_type TEXT NOT NULL
-    CHECK (event_type IN (
-      'suggested', 'permission_requested', 'permission_granted',
-      'permission_denied', 'executed', 'failed', 'cancelled'
-    )),
-  summary TEXT NOT NULL CHECK (char_length(btrim(summary)) BETWEEN 1 AND 2000),
-  outcome_summary TEXT CHECK (outcome_summary IS NULL OR char_length(outcome_summary) <= 2000),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT action_audit_conversation_owner_fk
-    FOREIGN KEY (conversation_id, user_id)
-    REFERENCES public.conversations (id, user_id)
-    ON DELETE SET NULL (conversation_id)
-);
-GRANT SELECT ON public.action_audit TO authenticated;
-GRANT ALL ON public.action_audit TO service_role;
-ALTER TABLE public.action_audit ENABLE ROW LEVEL SECURITY;
-
-CREATE INDEX action_audit_user_created_idx
-  ON public.action_audit (user_id, created_at DESC);
-CREATE INDEX action_audit_conversation_user_idx
-  ON public.action_audit (conversation_id, user_id)
-  WHERE conversation_id IS NOT NULL;
-
-CREATE POLICY "Owner can read own action audit"
-  ON public.action_audit
-  FOR SELECT
-  TO authenticated
-  USING (user_id = (SELECT auth.uid()) AND (SELECT public.is_owner()));
-```
-
-### Migration notes
-
-1. The schema deliberately creates a profile for each Auth identity, but the signup trigger **never** grants ownership. An unauthorized account may have an empty profile; it cannot pass `public.is_owner()` and receives no application data.
-2. The SQL has no owner UUID because none was provided and it must not guess. After the intended owner exists in Cloud Auth, obtain that account's UUID from Cloud user management and run this once in the managed SQL/migration workflow:
-
-   ```sql
-   INSERT INTO public.user_roles (user_id, role)
-   VALUES ('<replace-with-the-verified-owner-auth-uuid>'::uuid, 'owner');
-   ```
-
-   The one-owner index rejects a second owner. Never expose a role-promotion operation to the browser.
-3. There are no seed rows for conversations, messages, connections, or actions. A connected-service row is created only after a real provider has been chosen and its server-side connection succeeds.
-4. The table grants are intentionally narrower than `GRANT ALL` for authenticated users. In particular, client code cannot forge assistant replies, gateway usage, verified service state, or action outcomes. `service_role` is strictly server-only and bypasses RLS; it must never be imported into browser-reachable code.
-5. Deleting a conversation cascades its messages. Audit entries keep their owner and are detached from a deleted conversation. Deleting the Auth identity cascades through `profiles` and removes that owner's application data.
-6. If the deployed PostgreSQL version is below 15, replace the `ON DELETE SET NULL (conversation_id)` composite-FK action with a compatible explicit server-side delete/retention design before applying the migration.
-
-## 5. Safe owner verification queries
-
-Run these through the managed database query tool after the migration and owner bootstrap. They check that RLS is enabled, the owner role is unique, and no anonymous role was granted table access:
-
-```sql
-SELECT c.relname AS table_name, c.relrowsecurity AS rls_enabled
-FROM pg_class AS c
-JOIN pg_namespace AS n ON n.oid = c.relnamespace
-WHERE n.nspname = 'public'
-  AND c.relname IN (
-    'profiles', 'user_roles', 'conversations', 'messages',
-    'connected_services', 'action_audit'
-  )
-ORDER BY c.relname;
-
-SELECT role, count(*) AS assigned_count
-FROM public.user_roles
-GROUP BY role;
-
-SELECT table_name, grantee, privilege_type
-FROM information_schema.role_table_grants
-WHERE table_schema = 'public'
-  AND table_name IN (
-    'profiles', 'user_roles', 'conversations', 'messages',
-    'connected_services', 'action_audit'
-  )
-  AND grantee = 'anon'
-ORDER BY table_name, privilege_type;
-```
-
-Expected: all six tables report `rls_enabled = true`; the owner count is exactly one after bootstrap; the anonymous-grant query returns no rows. Also test a real signed-in owner read/write from the UI and confirm a non-owner session is denied before enabling persistence in production.
-
-## 6. Required application work before data is live
-
-This specification alone does not change the app's behavior. Before claiming persistence or secure single-owner access:
-
-1. Add a passwordless sign-in screen and a protected app entry. Configure Cloud email magic links, disable public self-registration, register only the owner's redirect URLs, and bootstrap exactly one owner role.
-2. Protect each data server function with the generated authenticated middleware and server-side user validation; never trust a user UUID supplied by the browser. The current text-reply function is not yet owner-gated.
-3. Authenticate the WebSocket voice relay before it calls the AI gateway. Browser WebSockets cannot set arbitrary authorization headers; use a short-lived, verified relay credential or an equivalent same-origin session mechanism. The existing origin check is not authentication.
-4. Load and save owner preferences, completed text exchanges, completed voice transcript segments, and finalized gateway usage. Never persist streaming deltas as separate complete messages, and never trust client-reported usage as authoritative.
-5. Keep connection setup and action-audit writes server-only. Add a specific provider only after the owner chooses one; obtain explicit permission before actions and record success only after the provider confirms it.
-6. Add tests for owner isolation, the one-owner invariant, magic-link sign-in without public account creation, and denied unauthenticated gateway access. Run an end-to-end signed-in flow; a signed-out empty screen is not sufficient verification.
-
-## 7. Current implementation boundary
-
-Completed in this request: Lovable Cloud connection and this database/auth specification. Not completed: applying the SQL, configuring email delivery or Auth sign-in, creating an owner account, adding sign-in screens, migrating app state to persistent storage, or protecting the billable AI endpoints. Those steps should be applied and verified together before presenting KARACTER as a private persistent assistant.
+For production, configure required reviewers on the environment. The workflow never reads Codespaces secrets: GitHub Actions cannot access Codespaces-only secrets. If credentials currently exist only as Codespaces secrets, copy them into the protected GitHub environment through GitHub's secret settings. A Supabase publishable/anon key or service-role key is not a substitute for the CLI access token and database password. Never put secrets in workflow YAML, repository files, or run inputs.

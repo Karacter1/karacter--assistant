@@ -71,7 +71,9 @@ This project was built with [Lovable](https://lovable.dev).
 3. In Supabase Auth URL Configuration, set the site URL and allow the local development URL and your production Vercel URL as redirects.
 4. Add the same four environment variables to Vercel for Development, Preview, and Production, then redeploy.
 
-The Supabase publishable key is safe for browser use; never expose a service-role key in the client or commit it to Git. Authentication is enabled, but conversations, voice captions, and preferences remain temporary browser state. No application tables or migrations are required for the current auth-only scope.
+The Supabase publishable key is safe for browser use; never expose a service-role key in the client or commit it to Git. Conversations, voice captions, and preferences remain temporary browser state; the checked-in multi-user database schema is not yet wired to app persistence.
+
+A manually triggered migration workflow and its required GitHub secrets are documented in [the database and authentication spec](./docs/karacter-database-and-auth-spec.md#manual-github-actions-workflow).
 
 ## Deploying to Vercel
 

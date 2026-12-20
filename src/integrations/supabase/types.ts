@@ -6,15 +6,243 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[]
 
+type Relationship = {
+  foreignKeyName: string
+  columns: string[]
+  isOneToOne: boolean
+  referencedRelation: string
+  referencedColumns: string[]
+}
+
+type Table<Row, Insert, Update, Relationships extends Relationship[] = []> = {
+  Row: Row
+  Insert: Insert
+  Update: Update
+  Relationships: Relationships
+}
+
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
     PostgrestVersion: "17.1"
   }
   public: {
     Tables: {
-      [_ in never]: never
+      action_audit: Table<
+        {
+          action_id: string
+          conversation_id: string | null
+          created_at: string
+          event_type: string
+          id: string
+          outcome_summary: string | null
+          service_key: string | null
+          summary: string
+          user_id: string
+        },
+        {
+          action_id: string
+          conversation_id?: string | null
+          created_at?: string
+          event_type: string
+          id?: string
+          outcome_summary?: string | null
+          service_key?: string | null
+          summary: string
+          user_id?: string
+        },
+        {
+          action_id?: string
+          conversation_id?: string | null
+          created_at?: string
+          event_type?: string
+          id?: string
+          outcome_summary?: string | null
+          service_key?: string | null
+          summary?: string
+          user_id?: string
+        },
+        [
+          {
+            foreignKeyName: "action_audit_conversation_owner_fk"
+            columns: ["conversation_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "action_audit_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      >
+      connected_services: Table<
+        {
+          account_label: string | null
+          auth_type: string
+          created_at: string
+          display_name: string
+          id: string
+          last_verified_at: string | null
+          scopes: string[]
+          service_key: string
+          status: string
+          updated_at: string
+          user_id: string
+        },
+        {
+          account_label?: string | null
+          auth_type: string
+          created_at?: string
+          display_name: string
+          id?: string
+          last_verified_at?: string | null
+          scopes?: string[]
+          service_key: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+        },
+        {
+          account_label?: string | null
+          auth_type?: string
+          created_at?: string
+          display_name?: string
+          id?: string
+          last_verified_at?: string | null
+          scopes?: string[]
+          service_key?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+        },
+        [
+          {
+            foreignKeyName: "connected_services_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      >
+      conversations: Table<
+        {
+          created_at: string
+          duration_seconds: number | null
+          ended_at: string | null
+          gateway_usage_seconds: number | null
+          id: string
+          session_type: string
+          started_at: string
+          status: string
+          user_id: string
+          voice_id: string
+        },
+        {
+          created_at?: string
+          duration_seconds?: number | null
+          ended_at?: string | null
+          gateway_usage_seconds?: number | null
+          id?: string
+          session_type: string
+          started_at?: string
+          status?: string
+          user_id?: string
+          voice_id?: string
+        },
+        {
+          created_at?: string
+          duration_seconds?: number | null
+          ended_at?: string | null
+          gateway_usage_seconds?: number | null
+          id?: string
+          session_type?: string
+          started_at?: string
+          status?: string
+          user_id?: string
+          voice_id?: string
+        },
+        [
+          {
+            foreignKeyName: "conversations_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      >
+      messages: Table<
+        {
+          content: string
+          conversation_id: string
+          created_at: string
+          id: string
+          source: string
+          speaker: string
+          user_id: string
+        },
+        {
+          content: string
+          conversation_id: string
+          created_at?: string
+          id?: string
+          source: string
+          speaker: string
+          user_id?: string
+        },
+        {
+          content?: string
+          conversation_id?: string
+          created_at?: string
+          id?: string
+          source?: string
+          speaker?: string
+          user_id?: string
+        },
+        [
+          {
+            foreignKeyName: "messages_conversation_owner_fk"
+            columns: ["conversation_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "messages_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      >
+      profiles: Table<
+        {
+          created_at: string
+          id: string
+          preferred_voice: string
+          suggestions_enabled: boolean
+          updated_at: string
+        },
+        {
+          created_at?: string
+          id: string
+          preferred_voice?: string
+          suggestions_enabled?: boolean
+          updated_at?: string
+        },
+        {
+          created_at?: string
+          id?: string
+          preferred_voice?: string
+          suggestions_enabled?: boolean
+          updated_at?: string
+        }
+      >
     }
     Views: {
       [_ in never]: never
