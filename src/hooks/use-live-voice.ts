@@ -1,23 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Room, RoomEvent, Track } from "livekit-client";
 
-import { supabase } from "@/integrations/supabase/client";
-import type { LiveVoiceId } from "@/lib/live-voice-options";
+import type { createLiveKitSession } from "@/lib/livekit.functions";
 
 export type LiveEvent = {
   type: string;
-  reason?: string;
   error?: { message?: string };
-  usage?: { seconds?: number };
+  delta?: string;
+  start_ms?: number;
+  segment_id?: string;
   finalized?: boolean;
-  transport?: { type?: string; sdp?: string };
-  [key: string]: unknown;
+};
+
+type LiveKitSession = Awaited<ReturnType<typeof createLiveKitSession>>;
+type LiveOptions = {
+  getSession: () => Promise<LiveKitSession>;
+  onEvent?: (event: LiveEvent) => void | Promise<void>;
 };
 
 type LiveState = {
   status: "idle" | "connecting" | "connected" | "stopping" | "closed";
   error: string | null;
   hasConnected: boolean;
-  finalized: boolean | null;
   muted: boolean;
   playbackBlocked: boolean;
 };
@@ -26,19 +30,13 @@ const initialState: LiveState = {
   status: "idle",
   error: null,
   hasConnected: false,
-  finalized: null,
   muted: false,
   playbackBlocked: false,
 };
 
-export function useLiveVoice(
-  options: {
-    url?: string;
-    onEvent?: (event: LiveEvent) => void | Promise<void>;
-  } = {},
-) {
+export function useLiveVoice(options: LiveOptions) {
   const audioRef = useRef<HTMLAudioElement>(null);
-  const controller = useRef<ReturnType<typeof createLiveVoice> | null>(null);
+  const roomRef = useRef<Room | null>(null);
   const mounted = useRef(false);
   const latest = useRef(options);
   const [call, setCall] = useState(initialState);
@@ -50,363 +48,152 @@ export function useLiveVoice(
     mounted.current = true;
     return () => {
       mounted.current = false;
-      const voice = controller.current;
-      controller.current = null;
-      voice?.stop();
+      const room = roomRef.current;
+      roomRef.current = null;
+      void room?.disconnect();
     };
   }, []);
 
-  const start = useCallback((selectedVoice: LiveVoiceId = "vesper") => {
-    if (!mounted.current || controller.current) return;
+  const start = useCallback(async () => {
+    if (!mounted.current || roomRef.current) return;
     const audio = audioRef.current;
     if (!audio) {
       setCall((previous) => ({ ...previous, error: "Voice playback is not mounted." }));
       return;
     }
-    let endpoint: URL;
-    try {
-      endpoint = new URL(latest.current.url ?? "/api/live", window.location.href);
-      if (endpoint.protocol === "https:") endpoint.protocol = "wss:";
-      if (endpoint.protocol === "http:") endpoint.protocol = "ws:";
-    } catch {
-      setCall((previous) => ({ ...previous, error: "Invalid voice connection URL." }));
-      return;
-    }
-    const voice = createLiveVoice({
-      url: endpoint.href,
-      audio,
-      voice: selectedVoice,
-      onEvent(event) {
-        if (!mounted.current || controller.current !== voice) return;
-        if (event.type === "app.connected") {
-          setCall((previous) => ({ ...previous, status: "connected", hasConnected: true }));
-        } else if (event.type === "app.stopping") {
-          setCall((previous) => ({ ...previous, status: "stopping", playbackBlocked: false }));
-        } else if (event.type === "app.closed") {
-          controller.current = null;
-          setCall((previous) => ({
-            ...previous,
-            status: "closed",
-            muted: false,
-            playbackBlocked: false,
-            finalized: event.finalized === true,
-          }));
-        } else if (event.type === "app.playback.blocked" || event.type === "app.playback.resumed") {
-          setCall((previous) => ({ ...previous, playbackBlocked: event.type === "app.playback.blocked" }));
-        } else if (["app.error", "gateway.error", "error"].includes(event.type)) {
-          setCall((previous) => ({ ...previous, error: event.error?.message ?? "Voice request failed." }));
-        }
-        try {
-          void Promise.resolve(latest.current.onEvent?.(event)).catch(() => {
-            console.error("Live UI event handler failed");
-          });
-        } catch {
-          console.error("Live UI event handler failed");
-        }
-      },
-    });
-    controller.current = voice;
+
+    const room = new Room({ adaptiveStream: true, dynacast: true });
+    roomRef.current = room;
     setCall({ ...initialState, status: "connecting" });
-    void voice.start();
+
+    const emit = (event: LiveEvent) => {
+      try {
+        void Promise.resolve(latest.current.onEvent?.(event)).catch(() => {
+          console.error("Live UI event handler failed");
+        });
+      } catch {
+        console.error("Live UI event handler failed");
+      }
+    };
+
+    room.on(RoomEvent.TrackSubscribed, (track) => {
+      if (track.kind !== Track.Kind.Audio) return;
+      const element = track.attach(audio);
+      void element
+        .play()
+        .then(() => {
+          if (mounted.current && roomRef.current === room) {
+            setCall((previous) => ({ ...previous, playbackBlocked: false }));
+            emit({ type: "app.playback.resumed" });
+          }
+        })
+        .catch(() => {
+          if (mounted.current && roomRef.current === room) {
+            setCall((previous) => ({ ...previous, playbackBlocked: true }));
+            emit({ type: "app.playback.blocked" });
+          }
+        });
+    });
+    room.on(RoomEvent.TrackUnsubscribed, (track) => {
+      track.detach(audio);
+      if (audio.srcObject) audio.srcObject = null;
+    });
+    room.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
+      if (!participant) return;
+      for (const segment of segments) {
+        if (!segment.text) continue;
+        emit({
+          type: participant.isAgent
+            ? "session.output_transcript.delta"
+            : "session.input_transcript.delta",
+          delta: segment.text,
+          start_ms: segment.startTime * 1000,
+          segment_id: segment.id,
+        });
+      }
+    });
+    room.on(RoomEvent.AudioPlaybackStatusChanged, () => {
+      const playbackBlocked = !room.canPlaybackAudio;
+      if (mounted.current && roomRef.current === room) {
+        setCall((previous) => ({ ...previous, playbackBlocked }));
+        emit({ type: playbackBlocked ? "app.playback.blocked" : "app.playback.resumed" });
+      }
+    });
+    room.on(RoomEvent.Disconnected, () => {
+      if (roomRef.current !== room) return;
+      roomRef.current = null;
+      audio.srcObject = null;
+      if (mounted.current) {
+        setCall((previous) => ({
+          ...previous,
+          status: "closed",
+          muted: false,
+          playbackBlocked: false,
+        }));
+      }
+      emit({ type: "app.closed" });
+    });
+
+    try {
+      const session = await latest.current.getSession();
+      if (!mounted.current || roomRef.current !== room) return;
+      await room.connect(session.serverUrl, session.token);
+      await room.localParticipant.setMicrophoneEnabled(true, {
+        echoCancellation: true,
+        noiseSuppression: true,
+      });
+      if (!mounted.current || roomRef.current !== room) return;
+      setCall({ ...initialState, status: "connected", hasConnected: true });
+      emit({ type: "app.connected" });
+    } catch (error) {
+      if (!mounted.current || roomRef.current !== room) return;
+      const message = error instanceof Error ? error.message : "LiveKit voice connection failed.";
+      setCall((previous) => ({ ...previous, error: message, status: "stopping" }));
+      emit({ type: "app.error", error: { message } });
+      await room.disconnect();
+    }
   }, []);
 
   const stop = useCallback(() => {
-    controller.current?.stop();
+    const room = roomRef.current;
+    if (!room) return;
+    setCall((previous) => ({ ...previous, status: "stopping" }));
+    void room.disconnect();
   }, []);
+
   const setMuted = useCallback((muted: boolean) => {
-    if (controller.current?.setMuted(muted)) setCall((previous) => ({ ...previous, muted }));
+    const room = roomRef.current;
+    if (!room) return;
+    void room.localParticipant
+      .setMicrophoneEnabled(!muted)
+      .then(() => {
+        if (mounted.current && roomRef.current === room) {
+          setCall((previous) => ({ ...previous, muted }));
+        }
+      })
+      .catch(() => {
+        if (mounted.current && roomRef.current === room) {
+          setCall((previous) => ({ ...previous, error: "Microphone state could not be changed." }));
+        }
+      });
   }, []);
+
   const resumePlayback = useCallback(() => {
-    void controller.current?.resumePlayback();
+    const room = roomRef.current;
+    if (!room) return;
+    void room
+      .startAudio()
+      .then(() => {
+        if (mounted.current && roomRef.current === room) {
+          setCall((previous) => ({ ...previous, playbackBlocked: false }));
+        }
+      })
+      .catch(() => {
+        if (mounted.current && roomRef.current === room) {
+          setCall((previous) => ({ ...previous, playbackBlocked: true }));
+        }
+      });
   }, []);
 
   return { ...call, audioRef, start, stop, setMuted, resumePlayback };
-}
-
-type LiveOptions = {
-  url: string;
-  audio: HTMLAudioElement;
-  voice: LiveVoiceId;
-  onEvent: (event: LiveEvent) => void;
-};
-
-function createLiveVoice(options: LiveOptions) {
-  let state: "idle" | "starting" | "active" | "stopping" | "closed" = "idle";
-  let socket: WebSocket | undefined;
-  let peer: RTCPeerConnection | undefined;
-  let channel: RTCDataChannel | undefined;
-  let microphone: MediaStream | undefined;
-  let playback: MediaStream | undefined;
-  let heartbeat: ReturnType<typeof setInterval> | undefined;
-  let deadline: ReturnType<typeof setTimeout> | undefined;
-  let cancelGathering: (() => void) | undefined;
-  let lastAck = 0;
-  let lastHeartbeat = 0;
-  let answerReceived = false;
-  let finalized = false;
-  let muted = false;
-
-  function starting() {
-    return state === "starting";
-  }
-
-  function send(event: object) {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
-  }
-
-  function stopAudio() {
-    microphone?.getTracks().forEach((track) => track.stop());
-    if (playback && options.audio.srcObject === playback) {
-      options.audio.pause();
-      options.audio.srcObject = null;
-    }
-  }
-
-  function release() {
-    if (state === "closed") return;
-    state = "closed";
-    clearInterval(heartbeat);
-    clearTimeout(deadline);
-    cancelGathering?.();
-    window.removeEventListener("pagehide", stop);
-    stopAudio();
-    channel?.close();
-    peer?.close();
-    socket?.close();
-    options.onEvent({ type: "app.closed", finalized });
-  }
-
-  function stop() {
-    if (state === "stopping" || state === "closed") return;
-    state = "stopping";
-    try {
-      send({ type: "session.close" });
-    } catch {
-      return release();
-    }
-    stopAudio();
-    cancelGathering?.();
-    clearInterval(heartbeat);
-    clearTimeout(deadline);
-    deadline = setTimeout(release, 15_000);
-    options.onEvent({ type: "app.stopping" });
-    if (!socket || socket.readyState !== WebSocket.OPEN) release();
-  }
-
-  function setMuted(value: boolean) {
-    if (state !== "starting" && state !== "active") return false;
-    muted = value;
-    microphone?.getAudioTracks().forEach((track) => {
-      track.enabled = !muted;
-    });
-    return true;
-  }
-
-  async function resumePlayback() {
-    if ((state !== "starting" && state !== "active") || !options.audio.srcObject) return;
-    try {
-      await options.audio.play();
-      if (state === "starting" || state === "active") options.onEvent({ type: "app.playback.resumed" });
-    } catch {
-      if (state === "starting" || state === "active") options.onEvent({ type: "app.playback.blocked" });
-    }
-  }
-
-  function fail(message: string) {
-    if (state === "stopping" || state === "closed") return;
-    options.onEvent({ type: "app.error", error: { message } });
-    stop();
-  }
-
-  function reportUnexpectedClosure(reason?: string) {
-    if (state === "stopping" || state === "closed") return;
-    const messages: Record<string, string> = {
-      startup_timeout: "Voice startup timed out. Start a new call to retry.",
-      initial_heartbeat_timeout: "Voice media did not connect. Start a new call to retry.",
-      heartbeat_timeout: "Voice connection was lost. Start a new call to retry.",
-      gateway_shutdown: "The voice service restarted. Start a new call to reconnect.",
-      inactivity_timeout: "The voice call ended after inactivity.",
-      duration_limit: "The voice call reached its duration limit. Start a new call to continue.",
-    };
-    options.onEvent({
-      type: "app.error",
-      error: { message: messages[reason ?? ""] ?? "The voice call ended unexpectedly. Start a new call to retry." },
-    });
-  }
-
-  function mediaReady() {
-    return peer?.connectionState === "connected" && channel?.readyState === "open";
-  }
-
-  function pulse() {
-    if (state !== "active") return;
-    if (Date.now() - lastAck >= 5000) return fail("Voice control connection lost");
-    if (Date.now() - lastHeartbeat >= 5000) return fail("Voice media connection lost");
-    if (!mediaReady()) return;
-    try {
-      send({ type: "gateway.heartbeat" });
-      lastHeartbeat = Date.now();
-    } catch {
-      fail("Voice control connection failed");
-    }
-  }
-
-  function activate() {
-    if (!answerReceived || !mediaReady()) return;
-    if (starting()) {
-      state = "active";
-      clearTimeout(deadline);
-      lastAck = Date.now();
-      lastHeartbeat = Date.now();
-      heartbeat = setInterval(pulse, 1000);
-      pulse();
-      if (state !== "active") return;
-      send({ type: "app.ready" });
-      options.onEvent({ type: "app.connected" });
-    } else pulse();
-  }
-
-  async function applyAnswer(event: LiveEvent) {
-    if (!starting() || !peer) return;
-    if (answerReceived || event.transport?.type !== "webrtc" || !event.transport.sdp) {
-      throw new Error("Invalid voice session answer");
-    }
-    answerReceived = true;
-    clearTimeout(deadline);
-    deadline = setTimeout(
-      () => fail("Voice media did not connect within 12 seconds. Start a new call to retry."),
-      12_000,
-    );
-    await peer.setRemoteDescription({ type: "answer", sdp: event.transport.sdp });
-    activate();
-  }
-
-  async function gatherCandidates(connection: RTCPeerConnection) {
-    if (connection.iceGatheringState === "complete") return;
-    await new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => finish(new Error("Voice network setup timed out")), 10_000);
-      function finish(error?: Error) {
-        clearTimeout(timeout);
-        connection.removeEventListener("icegatheringstatechange", changed);
-        cancelGathering = undefined;
-        if (error) reject(error);
-        else resolve();
-      }
-      function changed() {
-        if (connection.iceGatheringState === "complete") finish();
-      }
-      cancelGathering = () => finish(new Error("Call ended"));
-      connection.addEventListener("icegatheringstatechange", changed);
-      changed();
-    });
-  }
-
-  async function start() {
-    if (state !== "idle") return;
-    state = "starting";
-    window.addEventListener("pagehide", stop);
-    try {
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError) throw sessionError;
-      const accessToken = sessionData.session?.access_token;
-      if (!accessToken) throw new Error("Sign in to start a voice session.");
-
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-      });
-      microphone = stream;
-      if (!starting()) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      const connection = new RTCPeerConnection();
-      peer = connection;
-      for (const track of stream.getAudioTracks()) {
-        track.enabled = !muted;
-        track.addEventListener("ended", stop);
-        connection.addTrack(track, stream);
-      }
-      connection.addEventListener("track", ({ track }) => {
-        if (state === "stopping" || state === "closed") return;
-        playback = new MediaStream([track]);
-        options.audio.srcObject = playback;
-        void resumePlayback();
-      });
-      connection.addEventListener("connectionstatechange", () => {
-        if (connection.connectionState === "failed") fail("Voice media connection failed. Start a new call to retry.");
-        else if (connection.connectionState === "closed") fail("Voice media connection closed");
-        else activate();
-      });
-      channel = connection.createDataChannel("oai-events");
-      channel.addEventListener("open", activate);
-      channel.addEventListener("message", ({ data }) => {
-        try {
-          const event: LiveEvent = JSON.parse(data);
-          if (event.type === "session.started") {
-            activate();
-          }
-        } catch {
-          fail("Invalid voice session event");
-        }
-      });
-      channel.addEventListener("error", () => fail("Voice media connection failed"));
-      channel.addEventListener("close", stop);
-      await connection.setLocalDescription(await connection.createOffer());
-      if (!starting()) return;
-      await gatherCandidates(connection);
-      if (!starting()) return;
-      const sdp = connection.localDescription?.sdp;
-      if (!sdp) throw new Error("Missing voice session offer");
-      socket = new WebSocket(options.url);
-      deadline = setTimeout(() => fail("Voice session did not start"), 50_000);
-      socket.onopen = () => {
-        if (!starting()) return release();
-        send({ type: "app.auth", access_token: accessToken });
-      };
-      socket.onmessage = ({ data }) => {
-        try {
-          const event: LiveEvent = JSON.parse(data);
-          if (event.type === "app.authenticated") {
-            send({ type: "app.start", sdp, voice: options.voice });
-          } else if (event.type === "gateway.session.created") {
-            void applyAnswer(event).catch(() => fail("Voice media negotiation failed"));
-          } else if (event.type === "session.started") {
-            activate();
-          } else if (event.type === "gateway.heartbeat.ack") {
-            lastAck = Date.now();
-          } else if (event.type === "session.closed") {
-            finalized =
-              typeof event.usage?.seconds === "number" &&
-              Number.isFinite(event.usage.seconds) &&
-              event.usage.seconds >= 0;
-            reportUnexpectedClosure(event.reason);
-            options.onEvent(event);
-            return release();
-          } else if (
-            event.type === "gateway.session.closing" ||
-            event.type === "gateway.error" ||
-            event.type === "app.error"
-          ) {
-            if (event.type === "gateway.session.closing") reportUnexpectedClosure(event.reason);
-            options.onEvent(event);
-            return stop();
-          }
-          options.onEvent(event);
-        } catch {
-          fail("Invalid voice event");
-        }
-      };
-      socket.onerror = () => fail("Voice connection failed");
-      socket.onclose = () => {
-        if (state !== "stopping" && state !== "closed") {
-          options.onEvent({ type: "app.error", error: { message: "Voice control connection closed" } });
-        }
-        release();
-      };
-    } catch (error) {
-      fail(error instanceof Error ? error.message : "Microphone startup failed");
-    }
-  }
-
-  return { start, stop, setMuted, resumePlayback };
 }

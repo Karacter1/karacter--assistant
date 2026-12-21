@@ -11,6 +11,10 @@ node_modules
 dist
 dist-ssr
 .output
+.vercel
+.venv
+__pycache__/
+*.py[cod]
 .vinxi
 .tanstack/**
 .nitro

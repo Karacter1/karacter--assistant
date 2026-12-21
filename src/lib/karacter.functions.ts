@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { GatewayError, streamResponse, type ResponsesInputItem } from "@lovable.dev/ai-gateway";
+import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -17,25 +17,7 @@ const requestSchema = z
 
 type TextMessage = z.infer<typeof messageSchema>;
 
-function toResponsesInput(message: TextMessage): ResponsesInputItem {
-  if (message.role === "user") {
-    return { role: "user", content: [{ type: "input_text", text: message.content }] };
-  }
-  return { role: "assistant", content: [{ type: "output_text", text: message.content }] };
-}
-
-function logGatewayFailure(error: unknown, runId: string) {
-  if (error instanceof GatewayError) {
-    console.error("KARACTER AI text reply failed", {
-      runId,
-      code: error.code,
-      httpStatus: error.httpStatus ?? null,
-      outcome: error.outcome,
-      recovery: error.recovery?.action ?? null,
-      ids: error.ids ?? {},
-    });
-    return;
-  }
+function logGeminiFailure(error: unknown, runId: string) {
   console.error("KARACTER AI text reply failed", {
     runId,
     errorName: error instanceof Error ? error.name : "UnknownError",
@@ -44,36 +26,33 @@ function logGatewayFailure(error: unknown, runId: string) {
 
 export const askKaracter = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => requestSchema.parse(input))
+  .validator((input: unknown) => requestSchema.parse(input))
   .handler(async ({ data }) => {
     const runId = crypto.randomUUID();
-    const input = data.messages.map(toResponsesInput);
 
     try {
-      const stream = await streamResponse({
-        model: "openai/gpt-6-astra",
-        input,
-        instructions:
-          "You are KARACTER AI, an original, composed personal assistant. Reply in articulate, natural British English with subtle wit and clear uncertainty. Use only this conversation; you cannot access live services, devices, or personal history. No services are connected, so never claim to execute or verify an external action. For a device or app request, say plainly that it is not connected and ask which service the person would like to connect later. Ask permission before any future external action. Keep the answer concise unless asked for detail.",
-      }, { runId });
+      const apiKey = process.env["GOOGLE_API_KEY"];
+      if (!apiKey) throw new Error("GOOGLE_API_KEY is not configured");
 
-      let completed = false;
-      let incomplete = false;
-      let answer = "";
+      const client = new GoogleGenAI({ apiKey });
+      const response = await client.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: data.messages.map((message) => ({
+          role: message.role === "assistant" ? "model" : "user",
+          parts: [{ text: message.content }],
+        })),
+        config: {
+          systemInstruction:
+            "You are KARACTER AI, an original, composed personal assistant. Reply in articulate, natural British English with subtle wit and clear uncertainty. Use only this conversation; you cannot access live services, devices, or personal history. No services are connected, so never claim to execute or verify an external action. For a device or app request, say plainly that it is not connected and ask which service the person would like to connect later. Ask permission before any future external action. Keep the answer concise unless asked for detail.",
+          maxOutputTokens: 700,
+        },
+      });
+      const answer = response.text?.trim();
+      if (!answer) throw new Error("KARACTER AI text response was empty");
 
-      for await (const event of stream) {
-        if (event.type === "response.output_text.delta") answer += event.delta;
-        if (event.type === "response.completed") completed = event.response.status === "completed";
-        if (event.type === "response.incomplete") incomplete = true;
-      }
-
-      if (!completed || incomplete || !answer.trim()) {
-        throw new Error("KARACTER AI text response did not complete");
-      }
-
-      return { answer: answer.trim(), error: null };
+      return { answer, error: null };
     } catch (error) {
-      logGatewayFailure(error, runId);
+      logGeminiFailure(error, runId);
       return {
         answer: "",
         error: "KARACTER AI couldn’t complete that reply. Your message is still here.",

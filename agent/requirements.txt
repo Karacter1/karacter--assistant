@@ -1,0 +1,2 @@
+livekit-agents~=1.9.6
+livekit-plugins-google~=1.9.6

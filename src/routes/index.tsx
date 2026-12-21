@@ -28,11 +28,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { askKaracter } from "@/lib/karacter.functions";
-import { DEFAULT_LIVE_VOICE, isLiveVoiceId, LIVE_VOICE_OPTIONS, type LiveVoiceId } from "@/lib/live-voice-options";
+import { createLiveKitSession } from "@/lib/livekit.functions";
 import { cn } from "@/lib/utils";
 import { useLiveVoice, type LiveEvent } from "@/hooks/use-live-voice";
 import { supabase } from "@/integrations/supabase/client";
@@ -246,7 +245,7 @@ function Dashboard({ authError, email, onSignOut }: {
   onSignOut: () => void;
 }) {
   const askKaracterFn = useServerFn(askKaracter);
-  const [selectedVoice, setSelectedVoice] = useState<LiveVoiceId>(DEFAULT_LIVE_VOICE);
+  const createLiveKitSessionFn = useServerFn(createLiveKitSession);
   const [timeline, setTimeline] = useState<DialogueLine[]>([]);
   const [textHistory, setTextHistory] = useState<TextMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -256,9 +255,6 @@ function Dashboard({ authError, email, onSignOut }: {
   const [suggestionsEnabled, setSuggestionsEnabled] = useState(false);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [localTime, setLocalTime] = useState<{ time: string; date: string; iso: string } | null>(null);
-  const [sessionCreated, setSessionCreated] = useState(false);
-  const [usageSeconds, setUsageSeconds] = useState<number | null>(null);
-  const [sessionFinalized, setSessionFinalized] = useState<boolean | null>(null);
   const callNumber = useRef(0);
   const textSequence = useRef(0);
   const conversationRef = useRef<HTMLDivElement>(null);
@@ -268,9 +264,9 @@ function Dashboard({ authError, email, onSignOut }: {
       const delta = event["delta"];
       if (typeof delta !== "string" || delta.length === 0) return;
       const speaker = event.type === "session.input_transcript.delta" ? "you" : "karacter";
-      const rawStart = event["start_ms"];
+      const rawStart = event.start_ms;
       const startMs = typeof rawStart === "number" && Number.isFinite(rawStart) ? rawStart : 0;
-      const id = `voice-${callNumber.current}-${speaker}-${startMs}`;
+      const id = `voice-${callNumber.current}-${speaker}-${event.segment_id ?? startMs}`;
       setTimeline((current) => {
         const index = current.findIndex((line) => line.id === id);
         if (index < 0) return [...current, { id, speaker, text: delta, source: "voice" }];
@@ -283,23 +279,11 @@ function Dashboard({ authError, email, onSignOut }: {
       setVoiceNotice(speaker === "you" ? "Listening to the latest exchange." : "KARACTER is responding.");
     }
 
-    if (event.type === "gateway.session.created") {
-      setSessionCreated(true);
-      setUsageSeconds(0);
-      setSessionFinalized(null);
-    }
-    if (typeof event.usage?.seconds === "number" && Number.isFinite(event.usage.seconds)) {
-      setUsageSeconds(event.usage.seconds);
-    }
-    if (event.type === "app.closed") setSessionFinalized(event.finalized === true);
-    if (event.type === "app.greeting.accepted") setVoiceNotice("Opening accepted. The voice channel is ready.");
-    if (event.type === "app.greeting.error") setVoiceNotice(event.error?.message ?? "The opening could not be confirmed.");
-    if (event.type === "app.delegation.pending") setVoiceNotice("Working through the detail; no external action is being taken.");
+    if (event.type === "app.connected") setVoiceNotice("LiveKit voice session connected.");
+    if (event.type === "app.closed") setVoiceNotice("Voice session ended.");
   }, []);
 
-  const call = useLiveVoice({ onEvent: onLiveEvent });
-  const selectedVoiceOption = LIVE_VOICE_OPTIONS.find((voice) => voice.id === selectedVoice);
-  const billableSeconds = sessionCreated ? Math.max(15, usageSeconds ?? 0) : null;
+  const call = useLiveVoice({ getSession: createLiveKitSessionFn, onEvent: onLiveEvent });
   const callCanStart = call.status === "idle" || call.status === "closed";
   const callCanEnd = call.status !== "idle" && call.status !== "closed" && call.status !== "stopping";
   const channelLabel =
@@ -338,11 +322,8 @@ function Dashboard({ authError, email, onSignOut }: {
 
   const startVoice = () => {
     callNumber.current += 1;
-    setVoiceNotice("Requesting the microphone and opening a secure voice channel.");
-    setSessionCreated(false);
-    setUsageSeconds(null);
-    setSessionFinalized(null);
-    call.start(selectedVoice);
+    setVoiceNotice("Requesting the microphone and joining a LiveKit room.");
+    call.start();
   };
 
   const submitText = async (event: FormEvent<HTMLFormElement>) => {
@@ -463,22 +444,8 @@ function Dashboard({ authError, email, onSignOut }: {
             </p>
 
             <div className="voice-profile-row">
-              <span className="voice-profile-label">VOICE PROFILE</span>
-              <Select value={selectedVoice} onValueChange={(value) => {
-                if (isLiveVoiceId(value)) setSelectedVoice(value);
-              }}>
-                <SelectTrigger className="voice-select" aria-label="Voice profile">
-                  <SelectValue>{selectedVoiceOption?.label ?? "Vesper"}</SelectValue>
-                </SelectTrigger>
-                <SelectContent className="voice-select-content">
-                  {LIVE_VOICE_OPTIONS.map((voice) => (
-                    <SelectItem className="voice-select-item" key={voice.id} value={voice.id}>
-                      <span>{voice.label}</span>
-                      <span className="voice-option-description">{voice.description}</span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <span className="voice-profile-label">VOICE PROVIDER</span>
+              <span className="voice-provider">LiveKit Inference</span>
             </div>
 
             <div className="call-actions">
@@ -569,7 +536,7 @@ function Dashboard({ authError, email, onSignOut }: {
               <div className="telemetry-list">
                 <Readout label="Local clock" value={localTime?.time ?? "--:--:--"} detail={localTime?.date ?? "Waiting for local time"} accent="cyan" icon={Clock3} />
                 <Readout label="Voice channel" value={call.status === "connected" ? "Connected" : call.status === "connecting" ? "Opening" : "Standby"} detail={call.status === "connected" ? "Microphone state shown above" : "Microphone not engaged"} accent={call.status === "connected" ? "green" : "amber"} icon={Wifi} />
-                <Readout label="Billable voice" value={billableSeconds === null ? "—" : `${Math.ceil(billableSeconds)} sec`} detail={sessionCreated ? sessionFinalized === false ? "Final usage unconfirmed" : sessionFinalized === true ? "Final usage received" : "15-second minimum included" : "No active voice session"} accent="cyan" icon={Volume2} />
+                <Readout label="Voice runtime" value={call.status === "connected" ? "LiveKit" : "Offline"} detail={call.status === "connected" ? "Gemini agent is in the room" : "No active room"} accent={call.status === "connected" ? "green" : "amber"} icon={Volume2} />
               </div>
               <div className="service-summary">
                 <div className="service-summary-copy">
