@@ -86,33 +86,46 @@ function Index() {
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | undefined;
+    const authTimeoutId = window.setTimeout(() => {
+      if (!active) return;
+      setAuthError("KARACTER could not verify your session. Check your connection and reload.");
+      setAuthReady(true);
+    }, 15_000);
 
     try {
       const auth = supabase.auth;
       const { data } = auth.onAuthStateChange((_event, nextSession) => {
         if (!active) return;
+        window.clearTimeout(authTimeoutId);
         setSession(nextSession);
         setAuthReady(true);
         setAuthError(null);
       });
       unsubscribe = () => data.subscription.unsubscribe();
 
-      void auth.getSession().then(({ data: sessionData, error }) => {
-        if (!active) return;
-        if (error) {
+      void auth
+        .getSession()
+        .then(({ data: sessionData, error }) => {
+          if (!active) return;
+          window.clearTimeout(authTimeoutId);
+          if (error) {
+            setAuthError("KARACTER could not verify your session. Please try again.");
+            console.error("Supabase session check failed", error);
+          } else {
+            setSession(sessionData.session);
+            setAuthError(null);
+          }
+          setAuthReady(true);
+        })
+        .catch((error: unknown) => {
+          if (!active) return;
+          window.clearTimeout(authTimeoutId);
           setAuthError("KARACTER could not verify your session. Please try again.");
+          setAuthReady(true);
           console.error("Supabase session check failed", error);
-        } else {
-          setSession(sessionData.session);
-        }
-        setAuthReady(true);
-      }).catch((error: unknown) => {
-        if (!active) return;
-        setAuthError("KARACTER could not verify your session. Please try again.");
-        setAuthReady(true);
-        console.error("Supabase session check failed", error);
-      });
+        });
     } catch (error) {
+      window.clearTimeout(authTimeoutId);
       setAuthError("Authentication is not configured. Add the Supabase environment variables.");
       setAuthReady(true);
       console.error("Supabase client initialization failed", error);
@@ -120,6 +133,7 @@ function Index() {
 
     return () => {
       active = false;
+      window.clearTimeout(authTimeoutId);
       unsubscribe?.();
     };
   }, []);

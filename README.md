@@ -75,6 +75,8 @@ The Supabase publishable key is safe for browser use; never expose a service-rol
 
 A manually triggered migration workflow and its required GitHub secrets are documented in [the database and authentication spec](./docs/karacter-database-and-auth-spec.md#manual-github-actions-workflow).
 
+Before a production deployment, run **Actions → Production readiness → Run workflow** on the branch to validate. It checks dependency installation/lockfile consistency, TypeScript, unit tests, ESLint, and high/critical dependency advisories; the production Vercel output is built and uploaded only if every gate passes. This workflow does not deploy automatically. Current lint errors will block its build until they are resolved.
+
 ## Deploying to Vercel
 
 Import the repository into Vercel. The Vercel Nitro preset is selected in `vite.config.ts`; `vercel.json` configures the npm install and production build commands. Vercel builds the app with `npm run build`.
