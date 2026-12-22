@@ -154,6 +154,46 @@ jobs:
             --password "$SUPABASE_DB_PASSWORD" \
             | tee "$RUNNER_TEMP/supabase-migrations-after.txt"
 
+      - name: Sync generated client types with the database schema
+        if: inputs.mode == 'apply'
+        shell: bash
+        env:
+          PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          supabase gen types typescript \
+            --project-ref "$PROJECT_REF" \
+            --schema public \
+            > "$RUNNER_TEMP/types.generated.ts"
+
+          if diff -q src/integrations/supabase/types.ts "$RUNNER_TEMP/types.generated.ts" > /dev/null; then
+            echo "- Client types are in sync with the database schema." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          {
+            echo
+            echo "## Client types drifted"
+            echo
+            echo "The database schema changed but src/integrations/supabase/types.ts was not regenerated."
+            echo "Regenerate and commit it, then re-run this workflow in dry-run mode:"
+            echo
+            echo '```sh'
+            echo "supabase gen types typescript --project-ref $PROJECT_REF --schema public > src/integrations/supabase/types.ts"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Client types are out of sync with the database schema. Regenerate src/integrations/supabase/types.ts (see step summary) and commit it."
+          exit 1
+
+      - name: Upload regenerated client types
+        if: inputs.mode == 'apply'
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-client-types
+          path: ${{ runner.temp }}/types.generated.ts
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Report result
         if: always()
         shell: bash
