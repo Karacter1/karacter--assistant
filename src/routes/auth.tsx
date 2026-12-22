@@ -5,6 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { useSupabaseSession } from "@/hooks/use-supabase-session";
+import {
+  describeAuthError,
+  MIN_PASSWORD_LENGTH,
+  type AuthErrorLike,
+  type AuthMode,
+} from "@/lib/auth-errors";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -18,29 +24,6 @@ export const Route = createFileRoute("/auth")({
   }),
   component: AuthPage,
 });
-
-const MIN_PASSWORD_LENGTH = 8;
-
-type AuthMode = "signin" | "signup";
-
-function describeAuthError(error: { message: string }, mode: AuthMode): string {
-  const message = error.message.toLowerCase();
-  if (message.includes("invalid login credentials")) {
-    return "Email or password is incorrect.";
-  }
-  if (message.includes("already registered") || message.includes("already been registered")) {
-    return "An account with this email already exists. Try signing in instead.";
-  }
-  if (message.includes("password")) {
-    return `Your password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
-  }
-  if (message.includes("email")) {
-    return "That email address doesn’t look valid.";
-  }
-  return mode === "signin"
-    ? "KARACTER couldn’t sign you in. Please try again."
-    : "KARACTER couldn’t create your account. Please try again.";
-}
 
 function AuthPage() {
   const { session, authReady } = useSupabaseSession();
@@ -91,7 +74,7 @@ function AuthPage() {
       }
       setPassword("");
     } catch (caught) {
-      const authError = caught as { message: string };
+      const authError = caught as AuthErrorLike;
       console.error("Supabase authentication failed", authError);
       setError(describeAuthError(authError, mode));
     } finally {
