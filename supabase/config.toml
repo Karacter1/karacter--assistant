@@ -1,1 +1,11 @@
 project_id = "ygneidwlvwlhzqnpbjbc"
+
+[auth]
+enabled = true
+
+[auth.email]
+enable_signup = true
+# Local development only: skip email confirmation so email+password sign-up
+# works without SMTP. Production confirmation settings are managed in the
+# Supabase dashboard (Authentication > Sign In / Providers > Email).
+enable_confirmations = false

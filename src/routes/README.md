@@ -5,6 +5,14 @@ defines a route. Do **not** create `src/pages/`, `src/routes/_app/index.tsx`, or
 `app/layout.tsx` — those are Next.js / Remix conventions. The only root layout
 is `src/routes/__root.tsx`.
 
+## Application routes
+
+| File | URL | Access |
+| --- | --- | --- |
+| `index.tsx` | `/` | Public landing page |
+| `auth.tsx` | `/auth` | Email + password sign in / sign up (Supabase Auth) |
+| `app.tsx` | `/app` | Protected console — redirects to `/auth` when signed out |
+
 ## Conventions
 
 | File | URL |
