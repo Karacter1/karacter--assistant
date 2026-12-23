@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  DEFAULT_VOICE_PREFERENCE,
+  getElevenLabsVoiceId,
+  getVoicePreference,
+  isVoicePreferenceId,
+  VOICE_PREFERENCES,
+} from "@/lib/elevenlabs-voices";
+
+describe("voice preference catalog", () => {
+  it("offers male and female options for every requested language group", () => {
+    const groups = ["en-GB", "en-US", "en-NG", "pt-PT", "es-ES"];
+    for (const group of groups) {
+      const ids = VOICE_PREFERENCES.map((voice) => voice.id);
+      expect(ids).toContain(`${group}-female`);
+      expect(ids).toContain(`${group}-male`);
+    }
+  });
+
+  it("uses unique ids and valid defaults", () => {
+    const ids = VOICE_PREFERENCES.map((voice) => voice.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(isVoicePreferenceId(DEFAULT_VOICE_PREFERENCE)).toBe(true);
+  });
+
+  it("validates known and unknown preference ids", () => {
+    expect(isVoicePreferenceId("en-US-female")).toBe(true);
+    expect(isVoicePreferenceId("vesper")).toBe(false);
+    expect(isVoicePreferenceId("not-a-voice")).toBe(false);
+    expect(isVoicePreferenceId(undefined)).toBe(false);
+  });
+
+  it("resolves preferences and falls back when no ElevenLabs voice id is set", () => {
+    expect(getVoicePreference("en-NG-male")?.language).toBe("Nigerian Pidgin");
+    expect(getVoicePreference("unknown")).toBeUndefined();
+    expect(getElevenLabsVoiceId("en-US-male")).toBeUndefined();
+  });
+});
