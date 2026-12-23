@@ -90,9 +90,7 @@ function AuthPage() {
         aria-labelledby="auth-title"
       >
         <div className="karacter-wordmark mb-8">
-          <div className="brand-glyph" aria-hidden="true">
-            K
-          </div>
+          <img className="brand-glyph" src="/logo.svg" alt="" aria-hidden="true" />
           <div>
             <div className="brand-name">KARACTER</div>
             <div className="brand-edition">Personal intelligence</div>

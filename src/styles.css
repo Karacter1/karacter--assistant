@@ -148,16 +148,10 @@
 }
 
 .brand-glyph {
-  display: grid;
+  display: block;
   width: 2.35rem;
   aspect-ratio: 1;
-  place-items: center;
-  border: 1px solid var(--hud-cyan);
-  border-radius: 50%;
-  color: var(--hud-cyan);
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
-  box-shadow: inset 0 0 16px color-mix(in oklch, var(--hud-cyan) 12%, transparent);
+  border-radius: 22%;
 }
 
 .brand-name {
