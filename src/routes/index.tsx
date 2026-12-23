@@ -59,9 +59,7 @@ function LandingPage() {
       <div className="karacter-frame relative z-10">
         <header className="karacter-topbar">
           <div className="karacter-wordmark" aria-label="KARACTER personal intelligence">
-            <div className="brand-glyph" aria-hidden="true">
-              K
-            </div>
+            <img className="brand-glyph" src="/logo.svg" alt="" aria-hidden="true" />
             <div>
               <div className="brand-name">KARACTER</div>
               <div className="brand-edition">Personal intelligence</div>

@@ -82,6 +82,21 @@ function AppGate() {
     if (error) {
       console.error("Supabase sign-out failed", error);
     }
+    // Clear residual Supabase auth tokens and cached data so no session
+    // data survives sign-out in this browser.
+    try {
+      const tokenKeys = Object.keys(window.localStorage).filter(
+        (key) => key.startsWith("sb-") && key.endsWith("-auth-token"),
+      );
+      tokenKeys.forEach((key) => window.localStorage.removeItem(key));
+      window.sessionStorage.clear();
+      if ("caches" in window) {
+        const names = await window.caches.keys();
+        await Promise.all(names.map((name) => window.caches.delete(name)));
+      }
+    } catch (storageError) {
+      console.error("Could not clear local auth storage", storageError);
+    }
   };
 
   if (!authReady) {
@@ -314,9 +329,7 @@ function Dashboard({
       <div className="karacter-frame relative z-10">
         <header className="karacter-topbar">
           <div className="karacter-wordmark" aria-label="KARACTER personal intelligence">
-            <div className="brand-glyph" aria-hidden="true">
-              K
-            </div>
+            <img className="brand-glyph" src="/logo.svg" alt="" aria-hidden="true" />
             <div>
               <div className="brand-name">KARACTER</div>
               <div className="brand-edition">Personal intelligence</div>
