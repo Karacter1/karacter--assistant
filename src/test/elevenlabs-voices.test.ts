@@ -32,10 +32,13 @@ describe("voice preference catalog", () => {
     expect(isVoicePreferenceId(undefined)).toBe(false);
   });
 
-  it("resolves preferences and falls back when no ElevenLabs voice id is set", () => {
+  it("resolves preferences and maps configured ElevenLabs voice ids", () => {
     expect(getVoicePreference("en-NG-male")?.language).toBe("Nigerian Pidgin");
     expect(getVoicePreference("unknown")).toBeUndefined();
-    expect(getElevenLabsVoiceId("en-US-male")).toBeUndefined();
+    for (const voice of VOICE_PREFERENCES) {
+      expect(getElevenLabsVoiceId(voice.id)).toBe(voice.elevenlabsVoiceId || undefined);
+    }
+    expect(getElevenLabsVoiceId("unknown")).toBeUndefined();
   });
 
   it("maps each language group to its ElevenLabs language code", () => {
