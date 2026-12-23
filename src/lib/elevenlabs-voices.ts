@@ -1,3 +1,5 @@
+import type { Language } from "@elevenlabs/client";
+
 export type VoicePreference = {
   /** Stable identifier stored in public.profiles.preferred_voice. */
   id: string;
@@ -11,6 +13,8 @@ export type VoicePreference = {
    * ElevenLabs dashboard (Voice Library → voice → ID) to activate it.
    */
   elevenlabsVoiceId: string;
+  /** ElevenLabs conversation language code applied per session. */
+  elevenlabsLanguage?: Language;
 };
 
 export const VOICE_PREFERENCES: readonly VoicePreference[] = [
@@ -21,6 +25,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     gender: "female",
     description: "British English, female voice",
     elevenlabsVoiceId: "",
+    elevenlabsLanguage: "en",
   },
   {
     id: "en-GB-male",
@@ -29,6 +34,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     gender: "male",
     description: "British English, male voice",
     elevenlabsVoiceId: "",
+    elevenlabsLanguage: "en",
   },
   {
     id: "en-US-female",
@@ -37,6 +43,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     gender: "female",
     description: "American English, female voice",
     elevenlabsVoiceId: "",
+    elevenlabsLanguage: "en",
   },
   {
     id: "en-US-male",
@@ -45,6 +52,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     gender: "male",
     description: "American English, male voice",
     elevenlabsVoiceId: "",
+    elevenlabsLanguage: "en",
   },
   {
     id: "en-NG-female",
@@ -53,6 +61,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     gender: "female",
     description: "Nigerian Pidgin, female voice",
     elevenlabsVoiceId: "",
+    elevenlabsLanguage: "en",
   },
   {
     id: "en-NG-male",
@@ -61,6 +70,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     gender: "male",
     description: "Nigerian Pidgin, male voice",
     elevenlabsVoiceId: "",
+    elevenlabsLanguage: "en",
   },
   {
     id: "pt-PT-female",
@@ -69,6 +79,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     gender: "female",
     description: "Portuguese, female voice",
     elevenlabsVoiceId: "",
+    elevenlabsLanguage: "pt",
   },
   {
     id: "pt-PT-male",
@@ -77,6 +88,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     gender: "male",
     description: "Portuguese, male voice",
     elevenlabsVoiceId: "",
+    elevenlabsLanguage: "pt",
   },
   {
     id: "es-ES-female",
@@ -85,6 +97,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     gender: "female",
     description: "Spanish, female voice",
     elevenlabsVoiceId: "",
+    elevenlabsLanguage: "es",
   },
   {
     id: "es-ES-male",
@@ -93,6 +106,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     gender: "male",
     description: "Spanish, male voice",
     elevenlabsVoiceId: "",
+    elevenlabsLanguage: "es",
   },
 ] as const;
 
@@ -110,4 +124,9 @@ export function getVoicePreference(id: string): VoicePreference | undefined {
 export function getElevenLabsVoiceId(id: string): string | undefined {
   const voiceId = getVoicePreference(id)?.elevenlabsVoiceId;
   return voiceId ? voiceId : undefined;
+}
+
+/** Resolves a preference to its ElevenLabs conversation language, if set. */
+export function getElevenLabsLanguage(id: string): Language | undefined {
+  return getVoicePreference(id)?.elevenlabsLanguage;
 }

@@ -2,7 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { getElevenLabsVoiceId, isVoicePreferenceId } from "@/lib/elevenlabs-voices";
+import {
+  getElevenLabsLanguage,
+  getElevenLabsVoiceId,
+  isVoicePreferenceId,
+} from "@/lib/elevenlabs-voices";
 
 const requestSchema = z
   .object({
@@ -22,6 +26,10 @@ export const createElevenLabsSession = createServerFn({ method: "POST" })
       data.voicePreference && isVoicePreferenceId(data.voicePreference)
         ? getElevenLabsVoiceId(data.voicePreference)
         : undefined;
+    const language =
+      data.voicePreference && isVoicePreferenceId(data.voicePreference)
+        ? getElevenLabsLanguage(data.voicePreference)
+        : undefined;
 
     const url = new URL("https://api.elevenlabs.io/v1/convai/conversation/get_signed_url");
     url.searchParams.set("agent_id", agentId);
@@ -35,5 +43,5 @@ export const createElevenLabsSession = createServerFn({ method: "POST" })
       throw new Error("ElevenLabs returned an invalid session");
     }
 
-    return { signedUrl: payload.signed_url, voiceId: voiceId ?? null };
+    return { signedUrl: payload.signed_url, voiceId: voiceId ?? null, language: language ?? null };
   });

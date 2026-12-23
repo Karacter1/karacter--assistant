@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { VoiceConversation } from "@elevenlabs/client";
+import { VoiceConversation, type Language } from "@elevenlabs/client";
 
 export type LiveEvent = {
   type: string;
@@ -9,7 +9,7 @@ export type LiveEvent = {
   finalized?: boolean;
 };
 
-type LiveSession = { signedUrl: string; voiceId: string | null };
+type LiveSession = { signedUrl: string; voiceId: string | null; language: Language | null };
 
 type LiveState = {
   status: "idle" | "connecting" | "connected" | "stopping" | "closed";
@@ -69,7 +69,14 @@ export function useLiveVoice(options: {
       if (!mounted.current || startCounter.current !== startId) return;
       const conversation = await VoiceConversation.startSession({
         signedUrl: session.signedUrl,
-        ...(session.voiceId ? { overrides: { tts: { voiceId: session.voiceId } } } : {}),
+        ...(session.voiceId || session.language
+          ? {
+              overrides: {
+                ...(session.voiceId ? { tts: { voiceId: session.voiceId } } : {}),
+                ...(session.language ? { agent: { language: session.language } } : {}),
+              },
+            }
+          : {}),
         onConnect: () => {
           if (!mounted.current) return;
           setCall((previous) => ({

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_VOICE_PREFERENCE,
+  getElevenLabsLanguage,
   getElevenLabsVoiceId,
   getVoicePreference,
   isVoicePreferenceId,
@@ -35,5 +36,13 @@ describe("voice preference catalog", () => {
     expect(getVoicePreference("en-NG-male")?.language).toBe("Nigerian Pidgin");
     expect(getVoicePreference("unknown")).toBeUndefined();
     expect(getElevenLabsVoiceId("en-US-male")).toBeUndefined();
+  });
+
+  it("maps each language group to its ElevenLabs language code", () => {
+    expect(getElevenLabsLanguage("en-GB-female")).toBe("en");
+    expect(getElevenLabsLanguage("en-NG-male")).toBe("en");
+    expect(getElevenLabsLanguage("pt-PT-female")).toBe("pt");
+    expect(getElevenLabsLanguage("es-ES-male")).toBe("es");
+    expect(getElevenLabsLanguage("unknown")).toBeUndefined();
   });
 });
