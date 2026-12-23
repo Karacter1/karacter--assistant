@@ -24,7 +24,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     language: "English (UK)",
     gender: "female",
     description: "British English, female voice",
-    elevenlabsVoiceId: "",
+    elevenlabsVoiceId: "hpp4J3VqNfWAUOO0d1Us",
     elevenlabsLanguage: "en",
   },
   {
@@ -33,7 +33,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     language: "English (UK)",
     gender: "male",
     description: "British English, male voice",
-    elevenlabsVoiceId: "",
+    elevenlabsVoiceId: "BJHw6P7SnhyScYuI5AW5",
     elevenlabsLanguage: "en",
   },
   {
@@ -42,7 +42,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     language: "English (US)",
     gender: "female",
     description: "American English, female voice",
-    elevenlabsVoiceId: "",
+    elevenlabsVoiceId: "eXpIbVcVbLo8ZJQDlDnl",
     elevenlabsLanguage: "en",
   },
   {
@@ -51,7 +51,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     language: "English (US)",
     gender: "male",
     description: "American English, male voice",
-    elevenlabsVoiceId: "",
+    elevenlabsVoiceId: "JBFqnCBsd6RMkjVDRZzb",
     elevenlabsLanguage: "en",
   },
   {
@@ -78,7 +78,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     language: "Portuguese",
     gender: "female",
     description: "Portuguese, female voice",
-    elevenlabsVoiceId: "",
+    elevenlabsVoiceId: "iScHbNW8K33gNo3lGgbo",
     elevenlabsLanguage: "pt",
   },
   {
@@ -87,7 +87,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     language: "Portuguese",
     gender: "male",
     description: "Portuguese, male voice",
-    elevenlabsVoiceId: "",
+    elevenlabsVoiceId: "RJeuT9DsnIXyxLZG6HuV",
     elevenlabsLanguage: "pt",
   },
   {
@@ -96,7 +96,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     language: "Spanish",
     gender: "female",
     description: "Spanish, female voice",
-    elevenlabsVoiceId: "",
+    elevenlabsVoiceId: "CWManVshWk8Bl56jXHbN",
     elevenlabsLanguage: "es",
   },
   {
@@ -105,7 +105,7 @@ export const VOICE_PREFERENCES: readonly VoicePreference[] = [
     language: "Spanish",
     gender: "male",
     description: "Spanish, male voice",
-    elevenlabsVoiceId: "",
+    elevenlabsVoiceId: "wym3FKcBifj7JI0qmZjy",
     elevenlabsLanguage: "es",
   },
 ] as const;
