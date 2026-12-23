@@ -1,29 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Room, RoomEvent, Track } from "livekit-client";
-
-import type { createLiveKitSession } from "@/lib/livekit.functions";
+import { VoiceConversation, type Language } from "@elevenlabs/client";
 
 export type LiveEvent = {
   type: string;
   error?: { message?: string };
   delta?: string;
-  start_ms?: number;
   segment_id?: string;
   finalized?: boolean;
 };
 
-type LiveKitSession = Awaited<ReturnType<typeof createLiveKitSession>>;
-type LiveOptions = {
-  getSession: () => Promise<LiveKitSession>;
-  onEvent?: (event: LiveEvent) => void | Promise<void>;
-};
+type LiveSession = { signedUrl: string; voiceId: string | null; language: Language | null };
 
 type LiveState = {
   status: "idle" | "connecting" | "connected" | "stopping" | "closed";
   error: string | null;
   hasConnected: boolean;
   muted: boolean;
-  playbackBlocked: boolean;
 };
 
 const initialState: LiveState = {
@@ -31,12 +23,15 @@ const initialState: LiveState = {
   error: null,
   hasConnected: false,
   muted: false,
-  playbackBlocked: false,
 };
 
-export function useLiveVoice(options: LiveOptions) {
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const roomRef = useRef<Room | null>(null);
+export function useLiveVoice(options: {
+  getSession: (voicePreference: string) => Promise<LiveSession>;
+  voicePreference: string;
+  onEvent?: (event: LiveEvent) => void | Promise<void>;
+}) {
+  const conversationRef = useRef<VoiceConversation | null>(null);
+  const startCounter = useRef(0);
   const mounted = useRef(false);
   const latest = useRef(options);
   const [call, setCall] = useState(initialState);
@@ -48,152 +43,114 @@ export function useLiveVoice(options: LiveOptions) {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      const room = roomRef.current;
-      roomRef.current = null;
-      void room?.disconnect();
+      startCounter.current += 1;
+      const conversation = conversationRef.current;
+      conversationRef.current = null;
+      if (conversation) void conversation.endSession();
     };
+  }, []);
+
+  const emit = useCallback((event: LiveEvent) => {
+    try {
+      void Promise.resolve(latest.current.onEvent?.(event)).catch(() => {
+        console.error("Live UI event handler failed");
+      });
+    } catch {
+      console.error("Live UI event handler failed");
+    }
   }, []);
 
   const start = useCallback(async () => {
-    if (!mounted.current || roomRef.current) return;
-    const audio = audioRef.current;
-    if (!audio) {
-      setCall((previous) => ({ ...previous, error: "Voice playback is not mounted." }));
-      return;
-    }
-
-    const room = new Room({ adaptiveStream: true, dynacast: true });
-    roomRef.current = room;
+    if (!mounted.current || conversationRef.current) return;
+    const startId = ++startCounter.current;
     setCall({ ...initialState, status: "connecting" });
-
-    const emit = (event: LiveEvent) => {
-      try {
-        void Promise.resolve(latest.current.onEvent?.(event)).catch(() => {
-          console.error("Live UI event handler failed");
-        });
-      } catch {
-        console.error("Live UI event handler failed");
-      }
-    };
-
-    room.on(RoomEvent.TrackSubscribed, (track) => {
-      if (track.kind !== Track.Kind.Audio) return;
-      const element = track.attach(audio);
-      void element
-        .play()
-        .then(() => {
-          if (mounted.current && roomRef.current === room) {
-            setCall((previous) => ({ ...previous, playbackBlocked: false }));
-            emit({ type: "app.playback.resumed" });
-          }
-        })
-        .catch(() => {
-          if (mounted.current && roomRef.current === room) {
-            setCall((previous) => ({ ...previous, playbackBlocked: true }));
-            emit({ type: "app.playback.blocked" });
-          }
-        });
-    });
-    room.on(RoomEvent.TrackUnsubscribed, (track) => {
-      track.detach(audio);
-      if (audio.srcObject) audio.srcObject = null;
-    });
-    room.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
-      if (!participant) return;
-      for (const segment of segments) {
-        if (!segment.text) continue;
-        emit({
-          type: participant.isAgent
-            ? "session.output_transcript.delta"
-            : "session.input_transcript.delta",
-          delta: segment.text,
-          start_ms: segment.startTime * 1000,
-          segment_id: segment.id,
-        });
-      }
-    });
-    room.on(RoomEvent.AudioPlaybackStatusChanged, () => {
-      const playbackBlocked = !room.canPlaybackAudio;
-      if (mounted.current && roomRef.current === room) {
-        setCall((previous) => ({ ...previous, playbackBlocked }));
-        emit({ type: playbackBlocked ? "app.playback.blocked" : "app.playback.resumed" });
-      }
-    });
-    room.on(RoomEvent.Disconnected, () => {
-      if (roomRef.current !== room) return;
-      roomRef.current = null;
-      audio.srcObject = null;
-      if (mounted.current) {
-        setCall((previous) => ({
-          ...previous,
-          status: "closed",
-          muted: false,
-          playbackBlocked: false,
-        }));
-      }
-      emit({ type: "app.closed" });
-    });
-
     try {
-      const session = await latest.current.getSession();
-      if (!mounted.current || roomRef.current !== room) return;
-      await room.connect(session.serverUrl, session.token);
-      await room.localParticipant.setMicrophoneEnabled(true, {
-        echoCancellation: true,
-        noiseSuppression: true,
+      const session = await latest.current.getSession(latest.current.voicePreference);
+      if (!mounted.current || startCounter.current !== startId) return;
+      const conversation = await VoiceConversation.startSession({
+        signedUrl: session.signedUrl,
+        ...(session.voiceId || session.language
+          ? {
+              overrides: {
+                ...(session.voiceId ? { tts: { voiceId: session.voiceId } } : {}),
+                ...(session.language ? { agent: { language: session.language } } : {}),
+              },
+            }
+          : {}),
+        onConnect: () => {
+          if (!mounted.current) return;
+          setCall((previous) => ({
+            ...previous,
+            status: "connected",
+            hasConnected: true,
+            error: null,
+          }));
+          emit({ type: "app.connected" });
+        },
+        onDisconnect: (details) => {
+          if (!mounted.current) return;
+          conversationRef.current = null;
+          setCall((previous) => ({ ...previous, status: "closed", muted: false }));
+          if (details.reason === "error") {
+            emit({ type: "app.error", error: { message: details.message } });
+          }
+          emit({ type: "app.closed", finalized: true });
+        },
+        onError: (message) => {
+          if (!mounted.current) return;
+          setCall((previous) => ({ ...previous, error: message }));
+          emit({ type: "app.error", error: { message } });
+        },
+        onMessage: (payload) => {
+          if (!mounted.current || !payload.message) return;
+          const segmentId = String(payload.event_id);
+          if (payload.role === "user") {
+            emit({
+              type: "session.input_transcript.delta",
+              delta: payload.message,
+              segment_id: segmentId,
+            });
+          } else {
+            emit({
+              type: "session.output_transcript.delta",
+              delta: payload.message,
+              segment_id: segmentId,
+            });
+          }
+        },
       });
-      if (!mounted.current || roomRef.current !== room) return;
-      setCall({ ...initialState, status: "connected", hasConnected: true });
-      emit({ type: "app.connected" });
+      if (!mounted.current || startCounter.current !== startId) {
+        void conversation.endSession();
+        return;
+      }
+      conversationRef.current = conversation;
     } catch (error) {
-      if (!mounted.current || roomRef.current !== room) return;
-      const message = error instanceof Error ? error.message : "LiveKit voice connection failed.";
-      setCall((previous) => ({ ...previous, error: message, status: "stopping" }));
+      if (!mounted.current || startCounter.current !== startId) return;
+      const message = error instanceof Error ? error.message : "Voice request failed.";
+      setCall((previous) => ({ ...previous, status: "closed", error: message }));
       emit({ type: "app.error", error: { message } });
-      await room.disconnect();
     }
-  }, []);
+  }, [emit]);
 
   const stop = useCallback(() => {
-    const room = roomRef.current;
-    if (!room) return;
+    startCounter.current += 1;
+    const conversation = conversationRef.current;
+    if (!conversation) {
+      setCall((previous) =>
+        previous.status === "connecting" ? { ...previous, status: "closed" } : previous,
+      );
+      return;
+    }
     setCall((previous) => ({ ...previous, status: "stopping" }));
-    void room.disconnect();
+    void conversation.endSession();
   }, []);
 
   const setMuted = useCallback((muted: boolean) => {
-    const room = roomRef.current;
-    if (!room) return;
-    void room.localParticipant
-      .setMicrophoneEnabled(!muted)
-      .then(() => {
-        if (mounted.current && roomRef.current === room) {
-          setCall((previous) => ({ ...previous, muted }));
-        }
-      })
-      .catch(() => {
-        if (mounted.current && roomRef.current === room) {
-          setCall((previous) => ({ ...previous, error: "Microphone state could not be changed." }));
-        }
-      });
+    const conversation = conversationRef.current;
+    if (!conversation) return;
+    conversation.setMicMuted(muted);
+    setCall((previous) => ({ ...previous, muted }));
   }, []);
 
-  const resumePlayback = useCallback(() => {
-    const room = roomRef.current;
-    if (!room) return;
-    void room
-      .startAudio()
-      .then(() => {
-        if (mounted.current && roomRef.current === room) {
-          setCall((previous) => ({ ...previous, playbackBlocked: false }));
-        }
-      })
-      .catch(() => {
-        if (mounted.current && roomRef.current === room) {
-          setCall((previous) => ({ ...previous, playbackBlocked: true }));
-        }
-      });
-  }, []);
-
-  return { ...call, audioRef, start, stop, setMuted, resumePlayback };
+  return { ...call, start, stop, setMuted };
 }

@@ -28,8 +28,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { askKaracter } from "@/lib/karacter.functions";
-import { createLiveKitSession } from "@/lib/livekit.functions";
+import { createElevenLabsSession } from "@/lib/elevenlabs.functions";
+import {
+  DEFAULT_VOICE_PREFERENCE,
+  isVoicePreferenceId,
+  VOICE_PREFERENCES,
+} from "@/lib/elevenlabs-voices";
 import { cn } from "@/lib/utils";
 import { useLiveVoice, type LiveEvent } from "@/hooks/use-live-voice";
 import { useSupabaseSession } from "@/hooks/use-supabase-session";
@@ -100,18 +112,34 @@ function AppGate() {
     return <Navigate to="/auth" replace />;
   }
 
-  return <Dashboard email={session.user.email} onSignOut={() => void signOut()} />;
+  return (
+    <Dashboard
+      userId={session.user.id}
+      email={session.user.email}
+      onSignOut={() => void signOut()}
+    />
+  );
 }
 
-function Dashboard({ email, onSignOut }: { email: string | undefined; onSignOut: () => void }) {
+function Dashboard({
+  userId,
+  email,
+  onSignOut,
+}: {
+  userId: string;
+  email: string | undefined;
+  onSignOut: () => void;
+}) {
   const askKaracterFn = useServerFn(askKaracter);
-  const createLiveKitSessionFn = useServerFn(createLiveKitSession);
+  const createElevenLabsSessionFn = useServerFn(createElevenLabsSession);
   const [timeline, setTimeline] = useState<DialogueLine[]>([]);
   const [textHistory, setTextHistory] = useState<TextMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [thinking, setThinking] = useState(false);
   const [textError, setTextError] = useState<string | null>(null);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const [voicePreference, setVoicePreference] = useState<string>(DEFAULT_VOICE_PREFERENCE);
+  const [voiceSaveError, setVoiceSaveError] = useState<string | null>(null);
   const [suggestionsEnabled, setSuggestionsEnabled] = useState(false);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [localTime, setLocalTime] = useState<{ time: string; date: string; iso: string } | null>(
@@ -121,6 +149,28 @@ function Dashboard({ email, onSignOut }: { email: string | undefined; onSignOut:
   const textSequence = useRef(0);
   const conversationRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    let active = true;
+    void supabase
+      .from("profiles")
+      .select("preferred_voice")
+      .eq("id", userId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          console.error("Could not load voice preference", error);
+          return;
+        }
+        if (data?.preferred_voice && isVoicePreferenceId(data.preferred_voice)) {
+          setVoicePreference(data.preferred_voice);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
   const onLiveEvent = useCallback((event: LiveEvent) => {
     if (
       event.type === "session.input_transcript.delta" ||
@@ -129,9 +179,7 @@ function Dashboard({ email, onSignOut }: { email: string | undefined; onSignOut:
       const delta = event["delta"];
       if (typeof delta !== "string" || delta.length === 0) return;
       const speaker = event.type === "session.input_transcript.delta" ? "you" : "karacter";
-      const rawStart = event.start_ms;
-      const startMs = typeof rawStart === "number" && Number.isFinite(rawStart) ? rawStart : 0;
-      const id = `voice-${callNumber.current}-${speaker}-${event.segment_id ?? startMs}`;
+      const id = `voice-${callNumber.current}-${speaker}-${event.segment_id ?? "message"}`;
       setTimeline((current) => {
         const index = current.findIndex((line) => line.id === id);
         if (index < 0) return [...current, { id, speaker, text: delta, source: "voice" }];
@@ -146,11 +194,34 @@ function Dashboard({ email, onSignOut }: { email: string | undefined; onSignOut:
       );
     }
 
-    if (event.type === "app.connected") setVoiceNotice("LiveKit voice session connected.");
+    if (event.type === "app.connected") setVoiceNotice("ElevenLabs voice session connected.");
     if (event.type === "app.closed") setVoiceNotice("Voice session ended.");
   }, []);
 
-  const call = useLiveVoice({ getSession: createLiveKitSessionFn, onEvent: onLiveEvent });
+  const call = useLiveVoice({
+    getSession: (preference) =>
+      createElevenLabsSessionFn({ data: { voicePreference: preference } }),
+    voicePreference,
+    onEvent: onLiveEvent,
+  });
+
+  const changeVoicePreference = async (value: string) => {
+    if (!isVoicePreferenceId(value)) return;
+    setVoicePreference(value);
+    setVoiceSaveError(null);
+    const { error } = await supabase
+      .from("profiles")
+      .update({ preferred_voice: value })
+      .eq("id", userId);
+    if (error) {
+      console.error("Could not save voice preference", error);
+      setVoiceSaveError("Could not save your voice preference. Please try again.");
+      return;
+    }
+    if (call.status === "connected" || call.status === "connecting") {
+      setVoiceNotice("Voice preference saved — it applies to your next call.");
+    }
+  };
   const callCanStart = call.status === "idle" || call.status === "closed";
   const callCanEnd =
     call.status !== "idle" && call.status !== "closed" && call.status !== "stopping";
@@ -190,7 +261,7 @@ function Dashboard({ email, onSignOut }: { email: string | undefined; onSignOut:
 
   const startVoice = () => {
     callNumber.current += 1;
-    setVoiceNotice("Requesting the microphone and joining a LiveKit room.");
+    setVoiceNotice("Requesting the microphone and starting an ElevenLabs voice session.");
     call.start();
   };
 
@@ -359,9 +430,29 @@ function Dashboard({ email, onSignOut }: { email: string | undefined; onSignOut:
             </p>
 
             <div className="voice-profile-row">
-              <span className="voice-profile-label">VOICE PROVIDER</span>
-              <span className="voice-provider">LiveKit Inference</span>
+              <span className="voice-profile-label">VOICE PREFERENCE</span>
+              <Select
+                value={voicePreference}
+                onValueChange={(value) => void changeVoicePreference(value)}
+              >
+                <SelectTrigger className="voice-select" aria-label="Voice preference">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="voice-select-content">
+                  {VOICE_PREFERENCES.map((voice) => (
+                    <SelectItem className="voice-select-item" key={voice.id} value={voice.id}>
+                      <span>{voice.label}</span>
+                      <span className="voice-option-description">{voice.description}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
+            {voiceSaveError && (
+              <p className="voice-alert" role="alert">
+                {voiceSaveError}
+              </p>
+            )}
 
             <div className="call-actions">
               <Button
@@ -387,28 +478,11 @@ function Dashboard({ email, onSignOut }: { email: string | undefined; onSignOut:
                 End call
               </Button>
             </div>
-            {call.playbackBlocked && (
-              <Button
-                className="mt-2 w-full"
-                onClick={call.resumePlayback}
-                type="button"
-                variant="secondary"
-              >
-                <Volume2 aria-hidden="true" />
-                Play KARACTER’s voice
-              </Button>
-            )}
             {call.error && (
               <p className="voice-alert" role="alert">
                 {call.error}
               </p>
             )}
-            <audio
-              aria-label="KARACTER voice audio"
-              className="native-audio"
-              controls
-              ref={call.audioRef}
-            />
           </section>
 
           <section className="hud-panel conversation-panel" aria-labelledby="conversation-title">
@@ -537,9 +611,11 @@ function Dashboard({ email, onSignOut }: { email: string | undefined; onSignOut:
                 />
                 <Readout
                   label="Voice runtime"
-                  value={call.status === "connected" ? "LiveKit" : "Offline"}
+                  value={call.status === "connected" ? "ElevenLabs" : "Offline"}
                   detail={
-                    call.status === "connected" ? "Gemini agent is in the room" : "No active room"
+                    call.status === "connected"
+                      ? "ElevenLabs voice session is active"
+                      : "No active session"
                   }
                   accent={call.status === "connected" ? "green" : "amber"}
                   icon={Volume2}
