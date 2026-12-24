@@ -167,5 +167,32 @@ BEGIN
   ) IS NOT TRUE THEN
     RAISE EXCEPTION 'Authenticated users cannot create assistant task title and details';
   END IF;
+
+  IF pg_catalog.has_column_privilege(
+    'authenticated',
+    'public.profiles',
+    'full_name',
+    'UPDATE'
+  ) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Authenticated users cannot update their profile full_name';
+  END IF;
+
+  IF pg_catalog.has_column_privilege(
+    'authenticated',
+    'public.profiles',
+    'id',
+    'UPDATE'
+  ) THEN
+    RAISE EXCEPTION 'Authenticated users can change profile ownership';
+  END IF;
+
+  IF pg_catalog.has_column_privilege(
+    'authenticated',
+    'public.profiles',
+    'full_name',
+    'INSERT'
+  ) THEN
+    RAISE EXCEPTION 'Authenticated users can insert profile rows';
+  END IF;
 END;
 $verify$;
