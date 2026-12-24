@@ -453,9 +453,13 @@ function Dashboard({
                 </SelectTrigger>
                 <SelectContent className="voice-select-content">
                   {VOICE_PREFERENCES.map((voice) => (
-                    <SelectItem className="voice-select-item" key={voice.id} value={voice.id}>
-                      <span>{voice.label}</span>
-                      <span className="voice-option-description">{voice.description}</span>
+                    <SelectItem
+                      className="voice-select-item"
+                      key={voice.id}
+                      value={voice.id}
+                      data-description={voice.description}
+                    >
+                      {voice.label}
                     </SelectItem>
                   ))}
                 </SelectContent>
