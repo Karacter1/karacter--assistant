@@ -31,12 +31,12 @@ export const askKaracter = createServerFn({ method: "POST" })
     const runId = crypto.randomUUID();
 
     try {
-      const apiKey = process.env["GOOGLE_API_KEY"];
-      if (!apiKey) throw new Error("GOOGLE_API_KEY is not configured");
+      const apiKey = process.env["GEMINI_API_KEY"] ?? process.env["GOOGLE_API_KEY"];
+      if (!apiKey) throw new Error("GEMINI_API_KEY (or GOOGLE_API_KEY) is not configured");
 
       const client = new GoogleGenAI({ apiKey });
       const response = await client.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: process.env["GEMINI_MODEL"] ?? "gemini-2.5-flash",
         contents: data.messages.map((message) => ({
           role: message.role === "assistant" ? "model" : "user",
           parts: [{ text: message.content }],

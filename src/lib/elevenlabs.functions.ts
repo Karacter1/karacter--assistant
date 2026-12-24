@@ -35,8 +35,9 @@ export const createElevenLabsSession = createServerFn({ method: "POST" })
     url.searchParams.set("agent_id", agentId);
     const response = await fetch(url, { headers: { "xi-api-key": apiKey } });
     if (!response.ok) {
-      console.error("ElevenLabs signed URL request failed", response.status);
-      throw new Error("Could not create an ElevenLabs voice session");
+      const detail = await response.text().catch(() => "");
+      console.error("ElevenLabs signed URL request failed", response.status, detail.slice(0, 300));
+      throw new Error(`Could not create an ElevenLabs voice session (HTTP ${response.status})`);
     }
     const payload = (await response.json()) as { signed_url?: unknown };
     if (typeof payload.signed_url !== "string" || !payload.signed_url) {

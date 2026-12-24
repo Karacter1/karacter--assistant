@@ -489,11 +489,17 @@
   flex: 0 0 auto;
 }
 
-.voice-provider {
+.voice-select {
   flex: 0 1 auto;
-  color: var(--foreground);
-  font-size: 0.77rem;
-  text-align: right;
+  min-width: 13rem;
+}
+
+.voice-select-item::after {
+  content: attr(data-description);
+  display: block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: var(--muted-foreground);
 }
 
 .call-actions {
