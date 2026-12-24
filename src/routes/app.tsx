@@ -28,20 +28,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { askKaracter } from "@/lib/karacter.functions";
 import { createElevenLabsSession } from "@/lib/elevenlabs.functions";
-import {
-  DEFAULT_VOICE_PREFERENCE,
-  isVoicePreferenceId,
-  VOICE_PREFERENCES,
-} from "@/lib/elevenlabs-voices";
+import { DEFAULT_VOICE_PREFERENCE, isVoicePreferenceId } from "@/lib/elevenlabs-voices";
 import { cn } from "@/lib/utils";
 import { useLiveVoice, type LiveEvent } from "@/hooks/use-live-voice";
 import { useSupabaseSession } from "@/hooks/use-supabase-session";
@@ -77,28 +66,6 @@ const suggestions = [
 function AppGate() {
   const { session, authReady, authError } = useSupabaseSession();
 
-  const signOut = async () => {
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      console.error("Supabase sign-out failed", error);
-    }
-    // Clear residual Supabase auth tokens and cached data so no session
-    // data survives sign-out in this browser.
-    try {
-      const tokenKeys = Object.keys(window.localStorage).filter(
-        (key) => key.startsWith("sb-") && key.endsWith("-auth-token"),
-      );
-      tokenKeys.forEach((key) => window.localStorage.removeItem(key));
-      window.sessionStorage.clear();
-      if ("caches" in window) {
-        const names = await window.caches.keys();
-        await Promise.all(names.map((name) => window.caches.delete(name)));
-      }
-    } catch (storageError) {
-      console.error("Could not clear local auth storage", storageError);
-    }
-  };
-
   if (!authReady) {
     return (
       <main className="karacter-shell flex min-h-screen items-center justify-center px-6">
@@ -127,24 +94,10 @@ function AppGate() {
     return <Navigate to="/auth" replace />;
   }
 
-  return (
-    <Dashboard
-      userId={session.user.id}
-      email={session.user.email}
-      onSignOut={() => void signOut()}
-    />
-  );
+  return <Dashboard userId={session.user.id} />;
 }
 
-function Dashboard({
-  userId,
-  email,
-  onSignOut,
-}: {
-  userId: string;
-  email: string | undefined;
-  onSignOut: () => void;
-}) {
+function Dashboard({ userId }: { userId: string }) {
   const askKaracterFn = useServerFn(askKaracter);
   const createElevenLabsSessionFn = useServerFn(createElevenLabsSession);
   const [timeline, setTimeline] = useState<DialogueLine[]>([]);
@@ -154,7 +107,6 @@ function Dashboard({
   const [textError, setTextError] = useState<string | null>(null);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [voicePreference, setVoicePreference] = useState<string>(DEFAULT_VOICE_PREFERENCE);
-  const [voiceSaveError, setVoiceSaveError] = useState<string | null>(null);
   const [suggestionsEnabled, setSuggestionsEnabled] = useState(false);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [localTime, setLocalTime] = useState<{ time: string; date: string; iso: string } | null>(
@@ -218,23 +170,6 @@ function Dashboard({
     onEvent: onLiveEvent,
   });
 
-  const changeVoicePreference = async (value: string) => {
-    if (!isVoicePreferenceId(value)) return;
-    setVoicePreference(value);
-    setVoiceSaveError(null);
-    const { error } = await supabase
-      .from("profiles")
-      .update({ preferred_voice: value })
-      .eq("id", userId);
-    if (error) {
-      console.error("Could not save voice preference", error);
-      setVoiceSaveError("Could not save your voice preference. Please try again.");
-      return;
-    }
-    if (call.status === "connected" || call.status === "connecting") {
-      setVoiceNotice("Voice preference saved — it applies to your next call.");
-    }
-  };
   const callCanStart = call.status === "idle" || call.status === "closed";
   const callCanEnd =
     call.status !== "idle" && call.status !== "closed" && call.status !== "stopping";
@@ -345,11 +280,8 @@ function Dashboard({
               {channelLabel}
             </div>
             <div className="flex items-center gap-2">
-              <span className="max-w-32 truncate text-xs text-muted-foreground" title={email}>
-                {email}
-              </span>
-              <Button onClick={onSignOut} size="sm" type="button" variant="outline">
-                Sign out
+              <Button asChild size="sm" variant="outline">
+                <Link to="/profile">Profile</Link>
               </Button>
             </div>
             <div>
@@ -439,35 +371,6 @@ function Dashboard({
             <p className="voice-notice" aria-live="polite">
               {voiceNotice ?? "No external services are connected."}
             </p>
-
-            <div className="voice-profile-row">
-              <span className="voice-profile-label">VOICE PREFERENCE</span>
-              <Select
-                value={voicePreference}
-                onValueChange={(value) => void changeVoicePreference(value)}
-              >
-                <SelectTrigger className="voice-select" aria-label="Voice preference">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="voice-select-content">
-                  {VOICE_PREFERENCES.map((voice) => (
-                    <SelectItem
-                      className="voice-select-item"
-                      key={voice.id}
-                      value={voice.id}
-                      data-description={voice.description}
-                    >
-                      {voice.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            {voiceSaveError && (
-              <p className="voice-alert" role="alert">
-                {voiceSaveError}
-              </p>
-            )}
 
             <div className="call-actions">
               <Button

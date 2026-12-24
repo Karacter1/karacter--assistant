@@ -259,6 +259,7 @@ export type Database = {
       profiles: Table<
         {
           created_at: string
+          full_name: string | null
           id: string
           preferred_voice: string
           suggestions_enabled: boolean
@@ -266,6 +267,7 @@ export type Database = {
         },
         {
           created_at?: string
+          full_name?: string | null
           id: string
           preferred_voice?: string
           suggestions_enabled?: boolean
@@ -273,6 +275,7 @@ export type Database = {
         },
         {
           created_at?: string
+          full_name?: string | null
           id?: string
           preferred_voice?: string
           suggestions_enabled?: boolean
