@@ -214,9 +214,7 @@ function Dashboard({
   }, []);
 
   const call = useLiveVoice({
-    getSession: (preference) =>
-      createElevenLabsSessionFn({ data: { voicePreference: preference } }),
-    voicePreference,
+    getSession: () => createElevenLabsSessionFn({ data: {} }),
     onEvent: onLiveEvent,
   });
 

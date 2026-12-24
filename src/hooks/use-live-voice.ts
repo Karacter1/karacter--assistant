@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { VoiceConversation, type Language } from "@elevenlabs/client";
+import { VoiceConversation } from "@elevenlabs/client";
 
 export type LiveEvent = {
   type: string;
@@ -9,7 +9,7 @@ export type LiveEvent = {
   finalized?: boolean;
 };
 
-type LiveSession = { signedUrl: string; voiceId: string | null; language: Language | null };
+type LiveSession = { signedUrl: string };
 
 type LiveState = {
   status: "idle" | "connecting" | "connected" | "stopping" | "closed";
@@ -29,8 +29,7 @@ const initialState: LiveState = {
 const START_COOLDOWN_MS = 4_000;
 
 export function useLiveVoice(options: {
-  getSession: (voicePreference: string) => Promise<LiveSession>;
-  voicePreference: string;
+  getSession: () => Promise<LiveSession>;
   onEvent?: (event: LiveEvent) => void | Promise<void>;
 }) {
   const conversationRef = useRef<VoiceConversation | null>(null);
@@ -72,18 +71,10 @@ export function useLiveVoice(options: {
     const startId = ++startCounter.current;
     setCall({ ...initialState, status: "connecting" });
     try {
-      const session = await latest.current.getSession(latest.current.voicePreference);
+      const session = await latest.current.getSession();
       if (!mounted.current || startCounter.current !== startId) return;
       const conversation = await VoiceConversation.startSession({
         signedUrl: session.signedUrl,
-        ...(session.voiceId || session.language
-          ? {
-              overrides: {
-                ...(session.voiceId ? { tts: { voiceId: session.voiceId } } : {}),
-                ...(session.language ? { agent: { language: session.language } } : {}),
-              },
-            }
-          : {}),
         onConnect: () => {
           if (!mounted.current) return;
           setCall((previous) => ({

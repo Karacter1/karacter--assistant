@@ -2,35 +2,20 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import {
-  getElevenLabsLanguage,
-  getElevenLabsVoiceId,
-  isVoicePreferenceId,
-} from "@/lib/elevenlabs-voices";
 
-const requestSchema = z
-  .object({
-    voicePreference: z.string().optional(),
-  })
-  .strict();
+const requestSchema = z.object({}).strict();
 
 export const createElevenLabsSession = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) => requestSchema.parse(input))
-  .handler(async ({ data }) => {
+  .validator((input: unknown) => requestSchema.parse(input ?? {}))
+  .handler(async () => {
     const apiKey = process.env["XI_API_KEY"];
     const agentId = process.env["ELEVENLABS_AGENT_ID"];
     if (!apiKey || !agentId) throw new Error("ElevenLabs is not configured");
 
-    const voiceId =
-      data.voicePreference && isVoicePreferenceId(data.voicePreference)
-        ? getElevenLabsVoiceId(data.voicePreference)
-        : undefined;
-    const language =
-      data.voicePreference && isVoicePreferenceId(data.voicePreference)
-        ? getElevenLabsLanguage(data.voicePreference)
-        : undefined;
-
+    // Sessions always use the conversational agent's default voice and
+    // language configuration. Per-voice agents can be selected later by
+    // mapping a voice preference to a different ELEVENLABS_AGENT_ID.
     const url = new URL("https://api.elevenlabs.io/v1/convai/conversation/get_signed_url");
     url.searchParams.set("agent_id", agentId);
     const response = await fetch(url, { headers: { "xi-api-key": apiKey } });
@@ -44,5 +29,5 @@ export const createElevenLabsSession = createServerFn({ method: "POST" })
       throw new Error("ElevenLabs returned an invalid session");
     }
 
-    return { signedUrl: payload.signed_url, voiceId: voiceId ?? null, language: language ?? null };
+    return { signedUrl: payload.signed_url };
   });
