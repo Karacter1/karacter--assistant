@@ -25,6 +25,9 @@ const initialState: LiveState = {
   muted: false,
 };
 
+/** Minimum milliseconds between voice session start attempts. */
+const START_COOLDOWN_MS = 4_000;
+
 export function useLiveVoice(options: {
   getSession: (voicePreference: string) => Promise<LiveSession>;
   voicePreference: string;
@@ -32,6 +35,7 @@ export function useLiveVoice(options: {
 }) {
   const conversationRef = useRef<VoiceConversation | null>(null);
   const startCounter = useRef(0);
+  const lastStartRef = useRef(0);
   const mounted = useRef(false);
   const latest = useRef(options);
   const [call, setCall] = useState(initialState);
@@ -62,6 +66,9 @@ export function useLiveVoice(options: {
 
   const start = useCallback(async () => {
     if (!mounted.current || conversationRef.current) return;
+    const now = Date.now();
+    if (now - lastStartRef.current < START_COOLDOWN_MS) return;
+    lastStartRef.current = now;
     const startId = ++startCounter.current;
     setCall({ ...initialState, status: "connecting" });
     try {
@@ -90,9 +97,18 @@ export function useLiveVoice(options: {
         onDisconnect: (details) => {
           if (!mounted.current) return;
           conversationRef.current = null;
-          setCall((previous) => ({ ...previous, status: "closed", muted: false }));
+          console.warn("Voice session disconnected", details);
           if (details.reason === "error") {
-            emit({ type: "app.error", error: { message: details.message } });
+            const message = details.message || "Voice session disconnected unexpectedly.";
+            setCall((previous) => ({
+              ...previous,
+              status: "closed",
+              muted: false,
+              error: message,
+            }));
+            emit({ type: "app.error", error: { message } });
+          } else {
+            setCall((previous) => ({ ...previous, status: "closed", muted: false }));
           }
           emit({ type: "app.closed", finalized: true });
         },
@@ -126,6 +142,7 @@ export function useLiveVoice(options: {
       conversationRef.current = conversation;
     } catch (error) {
       if (!mounted.current || startCounter.current !== startId) return;
+      console.error("Voice session failed to start", error);
       const message = error instanceof Error ? error.message : "Voice request failed.";
       setCall((previous) => ({ ...previous, status: "closed", error: message }));
       emit({ type: "app.error", error: { message } });
