@@ -123,6 +123,20 @@ jobs:
             --dry-run \
             | tee "$RUNNER_TEMP/supabase-migration-plan.txt"
 
+      - name: Back up production database
+        if: inputs.mode == 'apply'
+        shell: bash
+        env:
+          PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_ID }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          supabase db dump \
+            --remote="$PROJECT_REF" \
+            --password "$SUPABASE_DB_PASSWORD" \
+            --file "$RUNNER_TEMP/pre-migration-backup.sql"
+          echo "- Pre-migration backup created: $RUNNER_TEMP/pre-migration-backup.sql" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Apply pending migrations
         if: inputs.mode == 'apply'
         shell: bash
@@ -142,6 +156,7 @@ jobs:
         env:
           PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_ID }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           set -euo pipefail
           supabase db query \
@@ -159,10 +174,11 @@ jobs:
         shell: bash
         env:
           PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_ID }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           set -euo pipefail
           supabase gen types typescript \
-            --project-ref "$PROJECT_REF" \
+            --remote="$PROJECT_REF" \
             --schema public \
             > "$RUNNER_TEMP/types.generated.ts"
 
@@ -176,11 +192,14 @@ jobs:
             echo "## Client types drifted"
             echo
             echo "The database schema changed but src/integrations/supabase/types.ts was not regenerated."
-            echo "Regenerate and commit it, then re-run this workflow in dry-run mode:"
+            echo "Migrations were already applied; regenerate and commit the types file:"
             echo
             echo '```sh'
-            echo "supabase gen types typescript --project-ref $PROJECT_REF --schema public > src/integrations/supabase/types.ts"
+            echo "supabase gen types typescript --remote=$PROJECT_REF --schema public > src/integrations/supabase/types.ts"
             echo '```'
+            echo
+            echo "The type sync check runs when migrations are applied, so commit the"
+            echo "regenerated file and re-run this workflow in apply mode to confirm."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "::error::Client types are out of sync with the database schema. Regenerate src/integrations/supabase/types.ts (see step summary) and commit it."
           exit 1
@@ -191,6 +210,15 @@ jobs:
         with:
           name: supabase-client-types
           path: ${{ runner.temp }}/types.generated.ts
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload pre-migration database backup
+        if: inputs.mode == 'apply'
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-pre-migration-backup
+          path: ${{ runner.temp }}/pre-migration-backup.sql
           if-no-files-found: warn
           retention-days: 7
 
