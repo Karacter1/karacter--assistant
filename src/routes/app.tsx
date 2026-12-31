@@ -18,6 +18,7 @@ import {
   Wifi,
 } from "lucide-react";
 
+import { AudioLibrary } from "@/components/audio/audio-library";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -598,6 +599,7 @@ function Dashboard({ userId }: { userId: string }) {
             </section>
           </aside>
         </div>
+        <AudioLibrary userId={userId} />
 
         <Dialog open={connectionsOpen} onOpenChange={setConnectionsOpen}>
           <DialogContent className="connection-dialog">

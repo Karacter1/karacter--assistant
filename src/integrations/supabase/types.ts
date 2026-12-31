@@ -6,36 +6,16 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[]
 
-type Relationship = {
-  foreignKeyName: string
-  columns: string[]
-  isOneToOne: boolean
-  referencedRelation: string
-  referencedColumns: string[]
-}
-
-type Table<Row, Insert, Update, Relationships extends Relationship[] = []> = {
-  Row: Row
-  Insert: Insert
-  Update: Update
-  Relationships: Relationships
-}
-
-export type AssistantTaskStatus =
-  | "queued"
-  | "in_progress"
-  | "blocked"
-  | "completed"
-  | "cancelled"
-
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "17.1"
+    PostgrestVersion: "17.2"
   }
   public: {
     Tables: {
-      action_audit: Table<
-        {
+      action_audit: {
+        Row: {
           action_id: string
           conversation_id: string | null
           created_at: string
@@ -45,8 +25,9 @@ export type Database = {
           service_key: string | null
           summary: string
           user_id: string
-        },
-        {
+        }
+        ComputedFields: never
+        Insert: {
           action_id: string
           conversation_id?: string | null
           created_at?: string
@@ -56,8 +37,8 @@ export type Database = {
           service_key?: string | null
           summary: string
           user_id?: string
-        },
-        {
+        }
+        Update: {
           action_id?: string
           conversation_id?: string | null
           created_at?: string
@@ -67,8 +48,8 @@ export type Database = {
           service_key?: string | null
           summary?: string
           user_id?: string
-        },
-        [
+        }
+        Relationships: [
           {
             foreignKeyName: "action_audit_conversation_owner_fk"
             columns: ["conversation_id", "user_id"]
@@ -84,27 +65,37 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      >
-      assistant_tasks: Table<
-        {
+      }
+      assistant_tasks: {
+        Row: {
           created_at: string
           details: string
           id: string
-          status: AssistantTaskStatus
+          status: string
           title: string
           updated_at: string
           user_id: string
-        },
-        {
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
           details?: string
+          id?: string
+          status?: string
           title: string
-        },
-        {
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
           details?: string
-          status?: AssistantTaskStatus
+          id?: string
+          status?: string
           title?: string
-        },
-        [
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
           {
             foreignKeyName: "assistant_tasks_user_id_fkey"
             columns: ["user_id"]
@@ -113,9 +104,61 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      >
-      connected_services: Table<
-        {
+      }
+      audio_recordings: {
+        Row: {
+          conversation_id: string | null
+          created_at: string
+          duration_seconds: number | null
+          id: string
+          mime_type: string
+          size_bytes: number
+          storage_bucket: string
+          storage_path: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          conversation_id?: string | null
+          created_at?: string
+          duration_seconds?: number | null
+          id?: string
+          mime_type: string
+          size_bytes: number
+          storage_bucket?: string
+          storage_path: string
+          user_id?: string
+        }
+        Update: {
+          conversation_id?: string | null
+          created_at?: string
+          duration_seconds?: number | null
+          id?: string
+          mime_type?: string
+          size_bytes?: number
+          storage_bucket?: string
+          storage_path?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audio_recordings_conversation_owner_fk"
+            columns: ["conversation_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "audio_recordings_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      connected_services: {
+        Row: {
           account_label: string | null
           auth_type: string
           created_at: string
@@ -127,8 +170,9 @@ export type Database = {
           status: string
           updated_at: string
           user_id: string
-        },
-        {
+        }
+        ComputedFields: never
+        Insert: {
           account_label?: string | null
           auth_type: string
           created_at?: string
@@ -140,8 +184,8 @@ export type Database = {
           status?: string
           updated_at?: string
           user_id?: string
-        },
-        {
+        }
+        Update: {
           account_label?: string | null
           auth_type?: string
           created_at?: string
@@ -153,8 +197,8 @@ export type Database = {
           status?: string
           updated_at?: string
           user_id?: string
-        },
-        [
+        }
+        Relationships: [
           {
             foreignKeyName: "connected_services_user_id_fkey"
             columns: ["user_id"]
@@ -163,9 +207,9 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      >
-      conversations: Table<
-        {
+      }
+      conversations: {
+        Row: {
           created_at: string
           duration_seconds: number | null
           ended_at: string | null
@@ -176,8 +220,9 @@ export type Database = {
           status: string
           user_id: string
           voice_id: string
-        },
-        {
+        }
+        ComputedFields: never
+        Insert: {
           created_at?: string
           duration_seconds?: number | null
           ended_at?: string | null
@@ -188,8 +233,8 @@ export type Database = {
           status?: string
           user_id?: string
           voice_id?: string
-        },
-        {
+        }
+        Update: {
           created_at?: string
           duration_seconds?: number | null
           ended_at?: string | null
@@ -200,8 +245,8 @@ export type Database = {
           status?: string
           user_id?: string
           voice_id?: string
-        },
-        [
+        }
+        Relationships: [
           {
             foreignKeyName: "conversations_user_id_fkey"
             columns: ["user_id"]
@@ -210,9 +255,9 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      >
-      messages: Table<
-        {
+      }
+      messages: {
+        Row: {
           content: string
           conversation_id: string
           created_at: string
@@ -220,8 +265,9 @@ export type Database = {
           source: string
           speaker: string
           user_id: string
-        },
-        {
+        }
+        ComputedFields: never
+        Insert: {
           content: string
           conversation_id: string
           created_at?: string
@@ -229,8 +275,8 @@ export type Database = {
           source: string
           speaker: string
           user_id?: string
-        },
-        {
+        }
+        Update: {
           content?: string
           conversation_id?: string
           created_at?: string
@@ -238,8 +284,8 @@ export type Database = {
           source?: string
           speaker?: string
           user_id?: string
-        },
-        [
+        }
+        Relationships: [
           {
             foreignKeyName: "messages_conversation_owner_fk"
             columns: ["conversation_id", "user_id"]
@@ -255,25 +301,26 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      >
-      profiles: Table<
-        {
+      }
+      profiles: {
+        Row: {
           created_at: string
           full_name: string | null
           id: string
           preferred_voice: string
           suggestions_enabled: boolean
           updated_at: string
-        },
-        {
+        }
+        ComputedFields: never
+        Insert: {
           created_at?: string
           full_name?: string | null
           id: string
           preferred_voice?: string
           suggestions_enabled?: boolean
           updated_at?: string
-        },
-        {
+        }
+        Update: {
           created_at?: string
           full_name?: string | null
           id?: string
@@ -281,7 +328,8 @@ export type Database = {
           suggestions_enabled?: boolean
           updated_at?: string
         }
-      >
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
