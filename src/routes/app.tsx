@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { askKaracter } from "@/lib/karacter.functions";
+import type { KaracterSource } from "@/lib/karacter-search";
 import { createElevenLabsSession } from "@/lib/elevenlabs.functions";
 import { DEFAULT_VOICE_PREFERENCE, isVoicePreferenceId } from "@/lib/elevenlabs-voices";
 import { cn } from "@/lib/utils";
@@ -50,12 +51,18 @@ export const Route = createFileRoute("/app")({
   component: AppGate,
 });
 
-type TextMessage = { role: "user" | "assistant"; content: string };
+type TextMessage = {
+  role: "user" | "assistant";
+  content: string;
+  sources?: KaracterSource[];
+};
 type DialogueLine = {
   id: string;
   speaker: "you" | "karacter";
   text: string;
   source: "voice" | "text";
+  sources?: KaracterSource[];
+  searchUsed?: boolean;
 };
 
 const suggestions = [
@@ -221,16 +228,36 @@ function Dashboard({ userId }: { userId: string }) {
 
     const userMessage: TextMessage = { role: "user", content };
     const submittedMessages: TextMessage[] = [...textHistory, userMessage].slice(-12);
+    const searchContext = Array.from(
+      new Map(
+        submittedMessages
+          .flatMap((message) => message.sources ?? [])
+          .map((source) => [source.url, source] as const),
+      ).values(),
+    ).slice(-6);
     setThinking(true);
     setTextError(null);
     try {
-      const result = await askKaracterFn({ data: { messages: submittedMessages } });
+      const result = await askKaracterFn({
+        data: {
+          messages: submittedMessages.map(({ role, content: messageContent }) => ({
+            role,
+            content: messageContent,
+          })),
+          searchContext,
+          search: "auto",
+        },
+      });
       if (result.error) {
         setTextError(result.error);
         return;
       }
 
-      const assistantMessage: TextMessage = { role: "assistant", content: result.answer };
+      const assistantMessage: TextMessage = {
+        role: "assistant",
+        content: result.answer,
+        ...(result.sources.length > 0 ? { sources: result.sources } : {}),
+      };
       setTextHistory([...submittedMessages, assistantMessage].slice(-12));
       textSequence.current += 1;
       const sequence = textSequence.current;
@@ -242,6 +269,8 @@ function Dashboard({ userId }: { userId: string }) {
           speaker: "karacter",
           text: result.answer,
           source: "text",
+          sources: result.sources,
+          searchUsed: result.searchUsed,
         },
       ]);
       setDraft((current) => (current === content ? "" : current));
@@ -370,7 +399,7 @@ function Dashboard({ userId }: { userId: string }) {
                       : "Standing by"}
             </div>
             <p className="voice-notice" aria-live="polite">
-              {voiceNotice ?? "No external services are connected."}
+              {voiceNotice ?? "Web search is available in text; no device control."}
             </p>
 
             <div className="call-actions">
@@ -446,6 +475,23 @@ function Dashboard({ userId }: { userId: string }) {
                       </span>
                     </div>
                     <p className="message-text">{line.text}</p>
+                    {line.searchUsed && (
+                      <p className="message-search-status">
+                        Web search used · {line.sources?.length ?? 0} sources
+                      </p>
+                    )}
+                    {line.sources && line.sources.length > 0 && (
+                      <ul className="message-sources" aria-label="Sources">
+                        {line.sources.map((source) => (
+                          <li key={source.url}>
+                            <a href={source.url} target="_blank" rel="noopener noreferrer">
+                              {source.title}
+                            </a>
+                            <span>{source.domain}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </article>
                 ))
               )}
@@ -543,7 +589,7 @@ function Dashboard({ userId }: { userId: string }) {
               <div className="service-summary">
                 <div className="service-summary-copy">
                   <h3 className="service-summary-title">Service links</h3>
-                  <p className="service-summary-detail">0 connected · no device control</p>
+                  <p className="service-summary-detail">Web search available · no device control</p>
                 </div>
                 <Button
                   aria-label="View service connections"
@@ -561,7 +607,11 @@ function Dashboard({ userId }: { userId: string }) {
                   size={15}
                   aria-hidden="true"
                 />
-                <p>No external actions have been taken.</p>
+                <p>
+                  {timeline.some((line) => line.searchUsed)
+                    ? "Web search returned sources; no device actions."
+                    : "No external actions have been taken."}
+                </p>
               </div>
             </section>
 
@@ -606,8 +656,8 @@ function Dashboard({ userId }: { userId: string }) {
             <DialogHeader>
               <DialogTitle>Service connections</DialogTitle>
               <DialogDescription className="connection-dialog-copy">
-                No apps or devices are connected. KARACTER will not report controlling anything
-                until you choose a service and connect it.
+                No apps or devices are connected. Web search is available as a read-only text
+                capability; voice search still requires the ElevenLabs agent tool configuration.
               </DialogDescription>
             </DialogHeader>
             <div className="connection-dialog-state">
