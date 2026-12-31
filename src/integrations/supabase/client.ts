@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 
-import type { Database } from "./types";
+import type { AppDatabase } from "./app-schema";
 
 function createSupabaseClient() {
   const url = import.meta.env["VITE_SUPABASE_URL"] ||
@@ -14,7 +14,7 @@ function createSupabaseClient() {
     );
   }
 
-  return createClient<Database>(url, key, {
+  return createClient<AppDatabase>(url, key, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
