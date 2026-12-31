@@ -3,6 +3,10 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { generateKaracterReply } from "./karacter-ai";
+import {
+  revealPersistentWebSearchContext,
+  runPersistentWebSearch,
+} from "./karacter-search-service";
 import { isSafeWebUrl } from "./karacter-search";
 import type { KaracterReply } from "./karacter-search";
 
@@ -27,10 +31,18 @@ const requestSchema = z
   })
   .strict();
 
-const webSearchRequestSchema = z
+export const webSearchRequestSchema = z
   .object({
     query: z.string().trim().min(1).max(500),
+    conversationId: z.string().uuid().optional(),
     searchContext: z.array(sourceSchema).max(6).optional(),
+  })
+  .strict();
+
+export const revealRequestSchema = z
+  .object({
+    conversationId: z.string().uuid(),
+    resultIds: z.array(z.string().uuid()).min(1).max(6),
   })
   .strict();
 
@@ -72,17 +84,42 @@ export const askKaracter = createServerFn({ method: "POST" })
 export const searchKaracterWeb = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => webSearchRequestSchema.parse(input))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const runId = crypto.randomUUID();
+    const userId = context.userId as string | undefined;
+    if (!userId) throw new Error("Unauthorized");
 
     try {
-      const result = await generateKaracterReply([{ role: "user", content: data.query }], {
-        search: "on",
-        context: data.searchContext ?? [],
+      const result = await runPersistentWebSearch({
+        userId,
+        query: data.query,
+        conversationId: data.conversationId,
+        searchContext: data.searchContext ?? [],
       });
       return { ...result, error: null };
     } catch (error) {
       logKaracterFailure(error, runId);
       return failureResult();
+    }
+  });
+
+export const revealKaracterSearchContext = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => revealRequestSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const runId = crypto.randomUUID();
+    const userId = context.userId as string | undefined;
+    if (!userId) throw new Error("Unauthorized");
+
+    try {
+      const count = await revealPersistentWebSearchContext({
+        userId,
+        conversationId: data.conversationId,
+        resultIds: data.resultIds,
+      });
+      return { error: null, count };
+    } catch (error) {
+      logKaracterFailure(error, runId);
+      return { error: "Could not confirm the search context as delivered.", count: 0 };
     }
   });

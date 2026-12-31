@@ -167,6 +167,10 @@ jobs:
             --remote="$PROJECT_REF" \
             --file supabase/tests/verify_audio_recordings.sql \
             --read-only
+          supabase db query \
+            --remote="$PROJECT_REF" \
+            --file supabase/tests/verify_web_search_orchestration.sql \
+            --read-only
           echo "- Schema, RLS, and privilege verification: passed" >> "$GITHUB_STEP_SUMMARY"
           supabase migration list \
             --remote="$PROJECT_REF" \
