@@ -612,6 +612,44 @@
   overflow-wrap: anywhere;
 }
 
+.message-search-status {
+  margin: 0.4rem 0 0;
+  color: var(--hud-dim);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.message-sources {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.45rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.message-sources li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.7rem;
+}
+
+.message-sources a {
+  color: var(--hud-cyan);
+  text-decoration: underline;
+  text-underline-offset: 0.15rem;
+  overflow-wrap: anywhere;
+}
+
+.message-sources span {
+  color: var(--hud-dim);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+}
+
 .voice-alert,
 .text-alert {
   margin: 0.6rem 0;
