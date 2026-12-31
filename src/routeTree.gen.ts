@@ -13,6 +13,8 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as ApiKaracterSearchRouteImport } from './routes/api/karacter-search'
+import { Route as ApiKaracterSearchRevealRouteImport } from './routes/api/karacter-search-reveal'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,18 +36,32 @@ const ProfileRoute = ProfileRouteImport.update({
   path: '/profile',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiKaracterSearchRoute = ApiKaracterSearchRouteImport.update({
+  id: '/api/karacter-search',
+  path: '/api/karacter-search',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiKaracterSearchRevealRoute = ApiKaracterSearchRevealRouteImport.update({
+  id: '/api/karacter-search-reveal',
+  path: '/api/karacter-search-reveal',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AppRoute
   '/auth': typeof AuthRoute
   '/profile': typeof ProfileRoute
+  '/api/karacter-search': typeof ApiKaracterSearchRoute
+  '/api/karacter-search-reveal': typeof ApiKaracterSearchRevealRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/app': typeof AppRoute
   '/auth': typeof AuthRoute
   '/profile': typeof ProfileRoute
+  '/api/karacter-search': typeof ApiKaracterSearchRoute
+  '/api/karacter-search-reveal': typeof ApiKaracterSearchRevealRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,13 +69,34 @@ export interface FileRoutesById {
   '/app': typeof AppRoute
   '/auth': typeof AuthRoute
   '/profile': typeof ProfileRoute
+  '/api/karacter-search': typeof ApiKaracterSearchRoute
+  '/api/karacter-search-reveal': typeof ApiKaracterSearchRevealRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/app' | '/auth' | '/profile'
+  fullPaths:
+    | '/'
+    | '/app'
+    | '/auth'
+    | '/profile'
+    | '/api/karacter-search'
+    | '/api/karacter-search-reveal'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/app' | '/auth' | '/profile'
-  id: '__root__' | '/' | '/app' | '/auth' | '/profile'
+  to:
+    | '/'
+    | '/app'
+    | '/auth'
+    | '/profile'
+    | '/api/karacter-search'
+    | '/api/karacter-search-reveal'
+  id:
+    | '__root__'
+    | '/'
+    | '/app'
+    | '/auth'
+    | '/profile'
+    | '/api/karacter-search'
+    | '/api/karacter-search-reveal'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -67,6 +104,8 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRoute
   AuthRoute: typeof AuthRoute
   ProfileRoute: typeof ProfileRoute
+  ApiKaracterSearchRoute: typeof ApiKaracterSearchRoute
+  ApiKaracterSearchRevealRoute: typeof ApiKaracterSearchRevealRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -99,6 +138,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfileRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/karacter-search': {
+      id: '/api/karacter-search'
+      path: '/api/karacter-search'
+      fullPath: '/api/karacter-search'
+      preLoaderRoute: typeof ApiKaracterSearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/karacter-search-reveal': {
+      id: '/api/karacter-search-reveal'
+      path: '/api/karacter-search-reveal'
+      fullPath: '/api/karacter-search-reveal'
+      preLoaderRoute: typeof ApiKaracterSearchRevealRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -107,6 +160,8 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRoute,
   AuthRoute: AuthRoute,
   ProfileRoute: ProfileRoute,
+  ApiKaracterSearchRoute: ApiKaracterSearchRoute,
+  ApiKaracterSearchRevealRoute: ApiKaracterSearchRevealRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

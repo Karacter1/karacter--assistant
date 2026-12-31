@@ -330,6 +330,156 @@ export type Database = {
         }
         Relationships: []
       }
+      search_context_items: {
+        Row: {
+          conversation_id: string
+          created_at: string
+          id: string
+          relevance: number
+          result_id: string
+          revealed_at: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          conversation_id: string
+          created_at?: string
+          id?: string
+          relevance: number
+          result_id: string
+          revealed_at?: string | null
+          user_id?: string
+        }
+        Update: {
+          conversation_id?: string
+          created_at?: string
+          id?: string
+          relevance?: number
+          result_id?: string
+          revealed_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "search_context_items_conversation_owner_fk"
+            columns: ["conversation_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "search_context_items_result_id_fkey"
+            columns: ["result_id"]
+            isOneToOne: true
+            referencedRelation: "search_results"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "search_context_items_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      search_results: {
+        Row: {
+          domain: string
+          id: string
+          position: number
+          retrieved_at: string
+          revealed_at: string | null
+          run_id: string
+          snippet: string | null
+          title: string
+          url: string
+        }
+        ComputedFields: never
+        Insert: {
+          domain: string
+          id?: string
+          position: number
+          retrieved_at?: string
+          revealed_at?: string | null
+          run_id: string
+          snippet?: string | null
+          title: string
+          url: string
+        }
+        Update: {
+          domain?: string
+          id?: string
+          position?: number
+          retrieved_at?: string
+          revealed_at?: string | null
+          run_id?: string
+          snippet?: string | null
+          title?: string
+          url?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "search_results_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "search_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      search_runs: {
+        Row: {
+          completed_at: string | null
+          conversation_id: string
+          created_at: string
+          error_code: string | null
+          id: string
+          provider: string
+          query: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          completed_at?: string | null
+          conversation_id: string
+          created_at?: string
+          error_code?: string | null
+          id?: string
+          provider?: string
+          query: string
+          status?: string
+          user_id?: string
+        }
+        Update: {
+          completed_at?: string | null
+          conversation_id?: string
+          created_at?: string
+          error_code?: string | null
+          id?: string
+          provider?: string
+          query?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "search_runs_conversation_owner_fk"
+            columns: ["conversation_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "search_runs_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never

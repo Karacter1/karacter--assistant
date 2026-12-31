@@ -8,7 +8,7 @@ function unauthorized(message: string) {
   return Object.assign(new Error(message), { statusCode: 401 });
 }
 
-async function getSupabaseUserId(accessToken: string): Promise<string | null> {
+export async function getSupabaseUserId(accessToken: string): Promise<string | null> {
   if (accessToken.split(".").length !== 3) return null;
 
   const url = process.env["SUPABASE_URL"];

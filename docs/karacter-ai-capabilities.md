@@ -2,11 +2,11 @@
 
 ## Current implementation
 
-The text channel now uses an authenticated server function with Gemini Google Search grounding. It returns the answer, whether provider search metadata was present, the queries used, and validated source links. The browser keeps the six most recent unique sources in the current React session and sends them on later turns as untrusted evidence, not as instructions.
+The text channel now uses an authenticated server function with Gemini Google Search grounding. It returns the answer, whether provider search metadata was present, the queries used, and validated source links. The browser keeps the six most recent unique sources in the current React session and sends them on later turns as untrusted evidence, not as instructions. The persistent tool path also uses the server-only Supabase store to record runs and results, retrieve unrevealed context, and confirm delivery. It requires `SUPABASE_SERVICE_ROLE_KEY` on the server; that key is never sent to the browser.
 
 `KARACTER_SYSTEM_PROMPT` is required on the server. The old inline persona was removed rather than retained as a silent fallback. Set it in the deployment environment after reviewing the prompt below. The Google API key remains server-side only.
 
-The voice channel still uses the separately managed ElevenLabs agent. This repository does not change that agent's dashboard configuration, and no ElevenLabs configuration was changed by this work.
+The voice channel still uses the separately managed ElevenLabs agent. The repository now provides authenticated HTTP search and reveal endpoints plus the persistent store, but it does not change that agent's dashboard configuration. ElevenLabs configuration and a live voice test remain external steps.
 
 ## Reviewed prompt policy
 
@@ -39,7 +39,7 @@ This prompt is configuration, not a claim that the remote ElevenLabs agent has a
 The current signed-URL flow intentionally uses the agent default configuration. To make voice search real, complete these external steps with the ElevenLabs dashboard or API and appropriate approval:
 
 1. Replace the agent's hardcoded prompt with the reviewed policy above or a versioned prompt reference.
-2. Add a web-search tool/webhook named `karacter_web_search` through a secure adapter. The current TanStack server function is not an unauthenticated generic webhook; the adapter must handle its protocol and user authentication or expose a narrowly authenticated HTTP adapter.
+2. Add a web-search tool/webhook named `karacter_web_search` through a secure adapter. The repository exposes `POST /api/karacter-search` and `POST /api/karacter-search-reveal`; both require the user's Supabase bearer token. The adapter must forward that token securely and map the JSON responses. Do not expose either endpoint without authentication.
 3. Pass only a bounded query and prior source context. Never send Google, Supabase service-role, or ElevenLabs credentials in the tool payload.
 4. Return a concise answer plus `searchUsed` and validated sources to the model. Do not send a raw dump of all search results to the voice model.
 5. Configure streaming, barge-in, and turn completion so the agent speaks short turns. On follow-up turns, provide only relevant, not-yet-revealed context and mark it revealed after confirmed delivery.
@@ -47,9 +47,9 @@ The current signed-URL flow intentionally uses the agent default configuration. 
 
 No live voice-search claim should be made until those steps and the test are complete.
 
-## Proposed Supabase orchestration — not applied
+## Supabase orchestration
 
-A stateless text search does not require a new table. Persistent voice context and auditable incremental delivery do. The proposed design reuses `conversations` as the session root instead of creating a duplicate session table.
+A stateless text search does not require a new table. The persistent voice/tool path uses the validated design below and reuses `conversations` as the session root instead of creating a duplicate session table. The migration and privilege correction have been applied and verified remotely.
 
 ### Tables
 
@@ -100,11 +100,13 @@ Store no provider credentials in these tables. Treat retrieved text as untrusted
 1. Authenticate the user and resolve or create their conversation.
 2. Verify that the web-search capability is configured. If it is not, say so and do not claim an action occurred.
 3. Validate the query and execute the read-only provider request on the server.
-4. In one transaction, record the run and validated results when persistence is approved.
+4. Record the run and validated results through the server-only store. The store marks the run failed if result or context persistence fails.
 5. Return a short answer and source metadata. Render citations in text; for voice, speak only the next relevant turn.
 6. On follow-up turns, select relevant unrevealed context items, send them to the model as untrusted evidence, and set `revealed_at` only after confirmed delivery.
-7. Retain active context for a proposed 24-hour session TTL, delete it when the conversation ends, and cascade deletion with the user's account. Audit retention should be a separate policy decision.
+7. Persistent searches delete search runs older than 24 hours before reading context; results and context items cascade with the run, and account deletion cascades through the conversation. A conversation-end hook or scheduled job is still needed if immediate expiry without another search is required. Audit retention should be a separate policy decision.
 
-### Validation before deployment
+### Validation and remaining deployment checks
 
-Review this design first. If approved, add the migration and generated types, back up and dry-run the migration, apply it through the reviewed workflow, regenerate types, and test two users for RLS isolation, anonymous denial, server-only writes, deletion cascade, and incremental reveal behavior. No part of this proposed schema is applied by the current change.
+The migrations `20261231145845_web_search_orchestration` and `20261231145936_web_search_orchestration_privileges` are recorded remotely, generated types are synchronized, and `verify_web_search_orchestration.sql` passes. The migration workflow now runs that verification after apply.
+
+Before declaring the complete voice feature live, configure `SUPABASE_SERVICE_ROLE_KEY` and `KARACTER_SYSTEM_PROMPT` in the deployment, complete the ElevenLabs steps above, and test two users for RLS isolation, anonymous denial, server-only writes, deletion cascade, incremental reveal behavior, and a live voice follow-up. The HTTP adapter requires the user's bearer token; it is not a public webhook.
